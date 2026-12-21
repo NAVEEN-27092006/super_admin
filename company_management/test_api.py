@@ -94,6 +94,23 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.call("GET","invitations/"+second["id"])["status"],"expired")
         self.invite([])
 
+    def test_stale_grant(self):
+        key=self.group("Legacy","view")
+        self.conn.execute("INSERT INTO group_permissions(company_id,group_id,resource_id,operation_id) "
+                          "VALUES ('demo',?,'payments','delete')",(key,))
+        self.assertEqual(self.call("GET","groups/"+key+"/permissions"),{"food":["view"]})
+
+    def test_same_email_independent_tenants(self):
+        first = self.invite([])
+        self.company = "other"
+        second = self.invite([])
+        self.assertNotEqual(first["id"], second["id"])
+        self.call("PATCH", "invitations/"+first["id"], {"status":"cancelled"}, 404)
+        self.call("PATCH", "invitations/"+second["id"], {"status":"cancelled"})
+        self.company = "demo"
+        self.assertEqual(self.call("GET","invitations"), [first])
+        self.assertEqual(self.call("GET","dashboard")["pending"], 1)
+
     def test_validation_settings(self):
         for data in ({"payments":["delete"]},{"fake":[]}):
             self.call("POST","permissions/validate",data,422)

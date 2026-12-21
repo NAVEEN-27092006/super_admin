@@ -4,7 +4,7 @@ Standalone development module. SQL and PyMySQL require project lead approval bef
 
 ## Windows PowerShell
 
-From the extracted root with Python 3.12 and Node 18.20+ or 22 LTS installed, run
+Use Python 3.12 and Node 22.12+ or 24 LTS. See [production prerequisites](DEPLOYMENT.md) before publishing. From the extracted root run
 
 ```powershell
 py -3.12 -m venv company_management\.venv

@@ -42,3 +42,14 @@
 .cm dialog {border:none;padding:0 12px;border-radius:12px;color:inherit}
 .cm dialog::backdrop {background:#172d4566}
 .cm dialog button {margin-right:10px}
+.cm {width:100%;box-sizing:border-box}
+.cm dialog {max-width:calc(100vw - 24px)}
+.cm .scroll {max-width:100%}
+@media (max-width:600px) {
+  .cm section,.cm form,.cm fieldset {padding:12px}
+  .cm nav {gap:6px}
+  .cm nav button {flex:1 1 125px}
+  .cm button {min-height:44px}
+  .cm .line>label:not(:has(input[type=checkbox])) {width:100%}
+  .cm input,.cm select,.cm textarea {font-size:16px}
+}

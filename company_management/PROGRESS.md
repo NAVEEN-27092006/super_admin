@@ -1,9 +1,7 @@
 # Progress
 
-Standalone frontend and API implemented. Schema and seed prepared. Isolated API tests, frontend rendering checks and production build passed. No shared files changed.
+Live baseline and GitHub main verified at 420805f. Candidate branch feature/production-hardening. Both hosts can auto-deploy from main. Do not merge until the production database and identity integration are available.
 
-All eight modules passed browser smoke checks with the disposable local_demo API. Next steps are lead review of SQL and dependencies, then integration of shared resource IDs, permission rules, theme and authenticated owner context. See KNOWN_ISSUES.md.
-TiDB endpoint and CA configured. Verified all nine tables, persisted demo company, transaction rollback and six HTTP endpoints on company_management.main. SQLite is optional only.
+Completed locally: separate production database guards and management migration, scoped query checks, stale permission suppression, protected readiness, safe validation errors, security headers, bounded read retry, responsive layout and patched React Router 7.18.8 on Node 24. See TESTING.md.
 
-Hosting checks passed locally. Hosted service exposes health only. See DEPLOYMENT.md for authentication and database blockers.
-Supersedes health-only configuration. Administrator login now protects TiDB routes. Single worker, 30 minute sessions, mock acceptance restricted to disposable SQLite.
+Pending lead decisions: owner registration and session contract, approved email provider, invitation and monitoring integration, production DB and restricted user, Git workflow. Do not deploy the guards to the current super_admin_dev configuration. Rotate the exposed administrator credential with authorization. See DEPLOYMENT.md.

@@ -7,6 +7,27 @@ from .main import create_app
 
 class Hosting(unittest.TestCase):
     @patch.dict(os.environ, APP_ENV="production", CORS_ORIGINS="https://example.vercel.app")
+    def test_safe_errors_and_headers(self):
+        client = TestClient(create_app())
+        result = client.post("/api/auth/login", json={"password":"must-not-be-echoed"})
+        self.assertEqual(result.status_code,422)
+        self.assertNotIn("must-not-be-echoed",result.text)
+        self.assertEqual(result.headers["cache-control"],"no-store")
+        self.assertIn("strict-transport-security",result.headers)
+        self.assertEqual(client.get("/api/ready").status_code,401)
+        with patch.dict(os.environ,CORS_ORIGINS="https://example.vercel.app/path"):
+            self.assertRaises(RuntimeError, create_app)
+
+    @patch.dict(os.environ, APP_ENV="production", CORS_ORIGINS="https://example.vercel.app")
+    def test_throttled_login(self):
+        from . import auth
+        from collections import deque
+        import time
+        with patch.object(auth, "attempts", deque([time.monotonic()]*10)):
+            r=TestClient(create_app()).post("/api/auth/login",json={"username":"a","password":"b"})
+            self.assertEqual(r.status_code,429)
+
+    @patch.dict(os.environ, APP_ENV="production", CORS_ORIGINS="https://example.vercel.app")
     def test_login(self):
         from . import auth
         client = TestClient(create_app())

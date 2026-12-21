@@ -1,4 +1,5 @@
 import os
+import re
 import ssl
 from pathlib import Path
 import pymysql
@@ -19,9 +20,31 @@ def tls_context():
     return tls
 
 
+def production():
+    return os.getenv("APP_ENV") == "production" or any(
+        k in os.environ for k in ("RENDER", "RENDER_SERVICE_ID", "VERCEL"))
+
+
+def database_name():
+    name = os.getenv("DB_NAME", "")
+    if production():
+        # The release operator must explicitly select a separate approved database.
+        user = os.getenv("DB_USER", "").strip().rsplit(".", 1)[-1].lower()
+        if (os.getenv("APP_ENV") != "production" or not user or user == "root"
+                or name != os.getenv("APPROVED_PRODUCTION_DB")
+                or name.lower() in {"super_admin_dev", "test", "mysql", "information_schema",
+                                    "performance_schema", "sys"}
+                or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", name)):
+            raise HTTPException(503, "Production database configuration required")
+    elif os.getenv("APP_ENV") != "development" or name != "super_admin_dev":
+        raise HTTPException(503, "Development database configuration required")
+    return name
+
+
 def connect(*, bootstrap=False):
     env = os.environ
-    if (env.get("DB_NAME") != "super_admin_dev" or
+    name = database_name()
+    if ((bootstrap and production()) or
             env.get("DB_USER") == "your_tidb_username" or
             env.get("DB_PASSWORD") == "your_tidb_password" or
             not all(env.get(k) for k in ("DB_HOST", "DB_USER", "DB_PASSWORD"))):
@@ -29,9 +52,9 @@ def connect(*, bootstrap=False):
     tls = tls_context()
     return pymysql.connect(host=env["DB_HOST"], port=int(env.get("DB_PORT","4000")),
         user=env["DB_USER"], password=env["DB_PASSWORD"],
-        database=None if bootstrap else env["DB_NAME"],
+        database=None if bootstrap else name,
         charset="utf8mb4", ssl=tls, connect_timeout=5, read_timeout=10,
-        cursorclass=pymysql.cursors.DictCursor)
+        write_timeout=10, cursorclass=pymysql.cursors.DictCursor)
 
 
 class Store:
@@ -50,6 +73,8 @@ class Store:
             cursor.close()
 
     def rows(self, table, **where):
+        if "company_id" in where:
+            raise ValueError("Tenant must come from the store")
         filters = {"company_id": self.company, **where}
         clause = " AND ".join(f"`{k}`=%s" for k in filters)
         return self.run(f"SELECT * FROM `{table}` WHERE {clause}", *filters.values())
@@ -67,6 +92,8 @@ class Store:
         self.run(f"INSERT INTO `{table}` ({keys}) VALUES ({slots})", *values.values())
 
     def update(self, table, key=None, **values):
+        if "company_id" in values:
+            raise ValueError("Tenant cannot be changed")
         fields = ",".join(f"`{k}`=%s" for k in values)
         suffix = " AND id=%s" if key is not None else ""
         self.run(f"UPDATE `{table}` SET {fields} WHERE company_id=%s{suffix}",

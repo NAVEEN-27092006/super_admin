@@ -29,19 +29,28 @@ export async function request(path, method='GET', data) {
     throw Error('Configure an HTTPS API URL before publishing.')
   const current = token
   let response
-  try {
-    response = await fetch(base + '/' + path, {
-      method, redirect:'error', cache:'no-store', signal: AbortSignal.timeout(60000),
-      headers:{...(current ? {Authorization:'Bearer '+current} : {}),
-               ...(data === undefined ? {} : {'Content-Type':'application/json'})},
-      body:JSON.stringify(data)
-    })
-  } catch {
-    throw Error('Cannot reach the API. Check the server and connection, then refresh.')
+  // Retry a transient gateway error once. Writes may have committed before the reply was lost.
+  for (let attempt=0; attempt<2; attempt++) {
+    try {
+      response = await fetch(base + '/' + path, {
+        method, redirect:'error', cache:'no-store', signal: AbortSignal.timeout(60000),
+        headers:{...(current ? {Authorization:'Bearer '+current} : {}),
+                 ...(data === undefined ? {} : {'Content-Type':'application/json'})},
+        body:JSON.stringify(data)
+      })
+    } catch {
+      throw Error(method==='GET' ? 'Cannot reach the API. Check the server and connection, then refresh.'
+        : 'No response from the server. Check the current state before trying again.')
+    }
+    if (method!=='GET' || attempt || ![502,503,504].includes(response.status)) break
+    await new Promise(resolve=>setTimeout(resolve,600))
+    if (current!==token) throw Error('Session changed. Refresh to continue.')
   }
   if(response.status===401 && current && current===token) clearLogin()
   if (response.status === 204) return
-  const result = await response.json().catch(() => {throw Error('Unexpected server response')})
+  const result = await response.json().catch(() => {
+    throw Error(response.status>=500?'Service unavailable. Try again shortly.':'Unexpected server response')
+  })
   if (!response.ok) {
     const detail = result.detail
     throw Error(Array.isArray(detail) ? detail.map(d=>d.loc.slice(1).join(' ')+' '+d.msg).join(', ') :

@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react'
-import {useSearchParams} from 'react-router-dom'
+import {useSearchParams} from 'react-router'
 import {demo,load,request,login,logout} from './api'
 import {Table,Field,Select} from './controls'
 import {Employees,Groups,Invitations} from './People'

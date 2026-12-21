@@ -34,7 +34,10 @@ def index(rows, field, value):
 
 
 def grant_index(db, table, field):
-    return index(db.rows(table), field, lambda r: (r["resource_id"], r["operation_id"]))
+    # Never return stale permissions removed from the shared resource configuration.
+    valid = (r for r in db.rows(table)
+             if r["operation_id"] in RESOURCES.get(r["resource_id"], ()))
+    return index(valid, field, lambda r: (r["resource_id"], r["operation_id"]))
 
 
 def replace_grants(db, table, field, key, grants):

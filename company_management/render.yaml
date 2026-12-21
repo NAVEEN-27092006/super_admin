@@ -10,13 +10,15 @@ services:
       - key: APP_ENV
         value: production
       - key: CORS_ORIGINS
-        sync: false
+        value: https://super-admin-three-omega.vercel.app
       - key: DB_HOST
         sync: false
       - key: DB_PORT
         value: "4000"
       - key: DB_NAME
-        value: super_admin_dev
+        sync: false
+      - key: APPROVED_PRODUCTION_DB
+        sync: false
       - key: DB_USER
         sync: false
       - key: DB_PASSWORD

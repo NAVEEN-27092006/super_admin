@@ -1,8 +1,11 @@
 import os
+from urllib.parse import urlsplit
 from typing import Annotated
 import pymysql
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from . import auth, db, models as m, service as s
 
 def local_development():
@@ -46,6 +49,19 @@ Database = Annotated[db.Store, Depends(transaction, scope="function")]
 
 def health() -> dict[str, str]:
     return {"status":"ok"}
+
+
+@api.get("/ready")
+def ready(company=Depends(auth.owner)) -> dict[str, str]:
+    try:
+        with db.connect() as connection:
+            store = db.Store(connection, company)
+            if store.run("SELECT 1 FROM companies c JOIN company_settings s "
+                         "ON c.company_id=s.company_id WHERE c.company_id=%s", company):
+                return {"status": "ready"}
+    except (pymysql.MySQLError, OSError, ValueError, HTTPException):
+        pass
+    raise HTTPException(503, "Company database unavailable")
 
 
 @api.get("/resources")
@@ -196,8 +212,30 @@ def create_app(*, disposable=False):
                           openapi_url="/openapi.json" if local else None)
     origins = [v.strip() for v in os.getenv(
         "CORS_ORIGINS", "http://localhost:5173" if local else "").split(",") if v.strip()]
-    if any("*" in v or (not local and not v.startswith("https://")) for v in origins):
-        raise RuntimeError("Use explicit HTTPS CORS origins for hosting")
+    for origin in origins:
+        parsed = urlsplit(origin)
+        if (not parsed.hostname or parsed.username is not None or "*" in origin
+                or any(c.isspace() for c in origin) or parsed.path or parsed.query or parsed.fragment
+                or parsed.scheme not in ({"http","https"} if local else {"https"})):
+            raise RuntimeError("Use explicit HTTPS CORS origins for hosting")
+
+    @application.exception_handler(RequestValidationError)
+    async def validation_error(request, exc):
+        # FastAPI includes submitted values by default, including sensitive fields.
+        if request.url.path.startswith("/api/auth/"):
+            return JSONResponse(status_code=422, content={"detail":"Invalid login request"})
+        return JSONResponse(status_code=422, content={"detail":[
+            {"loc": e["loc"][:2], "msg": e["msg"]} for e in exc.errors()[:10]]})
+
+    @application.middleware("http")
+    async def security_headers(request, call_next):
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        if not local:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        return response
     application.add_middleware(CORSMiddleware, allow_origins=origins,
         allow_methods=["GET","POST","PUT","PATCH","DELETE"], allow_headers=["Content-Type","Authorization"])
     application.add_api_route("/health", health, methods=["GET"])
