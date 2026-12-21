@@ -1,0 +1,44 @@
+.cm {
+  --accent:var(--color-primary,#1859a9);
+  --border:var(--color-border,#d9e1eb);
+  --paper:var(--color-surface,white);
+  color:var(--color-text,#172d45);
+  font:15px/1.55 system-ui,sans-serif;
+  background:var(--color-background,#f5f8fb);
+  max-width:1180px;margin:auto;padding:clamp(12px,3vw,36px);
+  overflow-wrap:anywhere;
+}
+.cm * {box-sizing:border-box}
+.cm h1 {font-size:26px;margin:10px auto 10px 0}
+.cm h2,.cm h3,.cm p {margin:6px 0 14px}
+.cm nav,.cm .line {display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.cm nav {gap:4px;border-bottom:1px solid var(--border);padding-bottom:10px}
+.cm button,.cm input,.cm select,.cm textarea {font:inherit;color:inherit;background:var(--paper);padding:8px 12px;border:1px solid var(--border);border-radius:6px;max-width:100%}
+.cm button {cursor:pointer;background:var(--accent);color:white;border-color:transparent;font-weight:600}
+.cm button:disabled {opacity:.65;cursor:wait}
+.cm button:hover {filter:brightness(.94)}
+.cm nav button:not([aria-current]),.cm .plain {color:var(--accent);background:transparent}
+.cm .plain {border-color:var(--border)}
+.cm .danger,.cm [role=alert] {background:#fff1f0;color:#a52222}
+.cm [role=alert] {padding:12px}
+.cm label {display:block;font-weight:500;max-width:100%}
+.cm input:not([type=checkbox]),.cm select,.cm textarea {display:block;width:100%;min-height:42px;margin-top:5px}
+.cm input[type=checkbox] {accent-color:var(--accent);margin-right:7px}
+.cm section,.cm form,.cm fieldset,.cm .stats button,.cm .scroll {background:var(--paper);border:1px solid var(--border);padding:18px;border-radius:10px;margin:12px 0;min-width:0}
+.cm fieldset.content {padding:0;border:0;background:none}
+.cm fieldset .line {margin:0}
+.cm legend,.cm th {font-weight:600;text-transform:capitalize}
+.cm .stats,.cm .grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px}
+.cm .stats button {color:inherit;text-align:left}
+.cm strong {display:block;font-size:32px;color:var(--accent)}
+.cm .scroll {overflow:auto;padding:0}
+.cm table {border-collapse:collapse;width:100%;text-align:left;overflow-wrap:normal}
+.cm th,.cm td {padding:12px;border-bottom:1px solid var(--border)}
+.cm th {background:#eef3fa;color:#334962}
+.cm .tag {background:#edf1f6;color:#435566;padding:4px 9px;border-radius:12px}
+.cm .active,.cm .accepted {background:#dff6eb;color:#106346}
+.cm .pending {background:#fff3d6;color:#785304}
+.cm form>button {margin-top:14px}
+.cm dialog {border:none;padding:0 12px;border-radius:12px;color:inherit}
+.cm dialog::backdrop {background:#172d4566}
+.cm dialog button {margin-right:10px}

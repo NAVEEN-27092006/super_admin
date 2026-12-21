@@ -1,0 +1,36 @@
+{
+  "fixture": "Development only",
+  "resources": {
+    "clothing": [
+      "view",
+      "create",
+      "update",
+      "delete"
+    ],
+    "food": [
+      "view",
+      "create",
+      "update",
+      "delete"
+    ],
+    "groceries": [
+      "view",
+      "create",
+      "update",
+      "delete"
+    ],
+    "orders": [
+      "view",
+      "create",
+      "update"
+    ],
+    "customers": [
+      "view",
+      "create",
+      "update"
+    ],
+    "payments": [
+      "view"
+    ]
+  }
+}

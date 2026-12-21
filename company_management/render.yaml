@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: super-admin-api
+    runtime: python
+    autoDeployTrigger: "off"
+    buildCommand: pip install -r company_management/requirements.txt
+    startCommand: uvicorn company_management.main:app --host 0.0.0.0 --port $PORT --no-proxy-headers
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: CORS_ORIGINS
+        sync: false
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "4000"
+      - key: DB_NAME
+        value: super_admin_dev
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_SSL_CA
+        value: certs/isrgrootx1.pem
+      - key: DB_SSL_VERIFY
+        value: "true"
