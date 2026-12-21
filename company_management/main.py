@@ -3,7 +3,7 @@ from typing import Annotated
 import pymysql
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from . import db, models as m, service as s
+from . import auth, db, models as m, service as s
 
 def local_development():
     return os.getenv("APP_ENV") == "development" and not any(
@@ -17,10 +17,11 @@ def development_owner(request: Request):
     return "demo"
 
 
-api = APIRouter(prefix="/api", dependencies=[Depends(development_owner)])
+api = APIRouter(prefix="/api", dependencies=[Depends(auth.owner)])
+mock = APIRouter(prefix="/api")
 
 
-def transaction(company=Depends(development_owner)):
+def transaction(company=Depends(auth.owner)):
     connection = None
     try:
         connection = db.connect()
@@ -161,7 +162,7 @@ def cancel(store: Database, key: str, data: m.Transition) -> m.Invitation:
     return s.transition(store,key)
 
 
-@api.post("/invitations/{key}/mock-accept", dependencies=[Depends(development_owner)])
+@mock.post("/invitations/{key}/mock-accept", dependencies=[Depends(development_owner)])
 def mock_accept(store: Database, key: str, data: m.Acceptance) -> m.Invitation:
     return s.transition(store,key,data)
 
@@ -188,7 +189,7 @@ def dashboard(store: Database) -> m.Dashboard:
         groups=len(store.rows("groups")), pending=len(store.rows("invitations",status="pending")))
 
 
-def create_app():
+def create_app(*, disposable=False):
     local = local_development()
     application = FastAPI(title="Company management", redoc_url=None,
                           docs_url="/docs" if local else None,
@@ -198,11 +199,16 @@ def create_app():
     if any("*" in v or (not local and not v.startswith("https://")) for v in origins):
         raise RuntimeError("Use explicit HTTPS CORS origins for hosting")
     application.add_middleware(CORSMiddleware, allow_origins=origins,
-        allow_methods=["GET","POST","PUT","PATCH","DELETE"], allow_headers=["Content-Type"])
+        allow_methods=["GET","POST","PUT","PATCH","DELETE"], allow_headers=["Content-Type","Authorization"])
     application.add_api_route("/health", health, methods=["GET"])
-    # No hosted admin routes until a verified owner dependency replaces the mock.
-    if local:
-        application.include_router(api)
+    if disposable:
+        if not local:
+            raise RuntimeError("SQLite demo is local only")
+        application.dependency_overrides[auth.owner] = development_owner
+        application.include_router(mock)
+    else:
+        application.include_router(auth.router)
+    application.include_router(api)
     return application
 
 

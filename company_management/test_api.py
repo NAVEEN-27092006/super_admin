@@ -30,7 +30,7 @@ class Tests(unittest.TestCase):
         env = patch.dict("os.environ",APP_ENV="development")
         env.start()
         self.addCleanup(env.stop)
-        app = create_app()
+        app = create_app(disposable=True)
         app.dependency_overrides[transaction] = session
         self.client = TestClient(app, client=("127.0.0.1", 50000))
         self.addCleanup(app.dependency_overrides.clear)
@@ -105,7 +105,7 @@ class Tests(unittest.TestCase):
         self.call("PUT","settings",{**settings,"email":"bad"},422)
 
     def test_failure(self):
-        self.client.app.dependency_overrides.clear()
+        self.client.app.dependency_overrides.pop(transaction)
         with patch.object(db,"connect",side_effect=OSError("secret")):
             result=self.call("GET","dashboard",status=503)
             self.assertNotIn("secret",str(result))

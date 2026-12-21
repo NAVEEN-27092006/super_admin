@@ -1,4 +1,5 @@
 import React,{useState} from 'react'
+import {demo} from './api'
 import {Field,Select,Choices,Table,Limits,Matrix,Summary} from './controls'
 
 const match=(q,...fields)=>fields.join(' ').toLowerCase().includes(q.trim().toLowerCase())
@@ -129,7 +130,7 @@ export function Invitations({groups,invitations,save,date}) {
   function actions(i){
     const path='invitations/'+i.id
     return i.status==='pending'?<div className="line">
-      {import.meta.env.DEV && <button className="plain" onClick={async()=>{
+      {demo && <button className="plain" onClick={async()=>{
         const name=await ask('Development only · Enter the new employee name',true)
         if(name)save(path+'/mock-accept','POST',{name})
       }}>Mock accept</button>}
@@ -137,7 +138,7 @@ export function Invitations({groups,invitations,save,date}) {
     </div>:'—'
   }
   return <><form onSubmit={e=>{e.preventDefault();save('invitations','POST',{email,groups:ids})}}>
-    <h3>Invite employee</h3><p>No email is sent. {import.meta.env.DEV && 'Mock acceptance creates an employee.'}</p>
+    <h3>Invite employee</h3><p>No email is sent. {demo && 'Mock acceptance creates an employee.'}</p>
     <Field required type="email" label="Work email" value={email} set={setEmail}/>
     <Choices label="Starting groups" items={groups} value={ids} set={set}/>
     <button>Create invitation</button></form>

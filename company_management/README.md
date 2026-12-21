@@ -1,6 +1,6 @@
 # Company management
 
-Standalone development module. SQL and PyMySQL require project lead approval before adoption. No shared starter, theme, resource file or authentication service was present. Keep the API local. Every caller in development acts as owner of demo.
+Standalone development module. SQL and PyMySQL require project lead approval before adoption. No shared starter, theme, resource file or authentication service was present. Keep the API local. TiDB requires administrator login. Only the disposable SQLite demo uses a mock owner.
 
 ## Windows PowerShell
 
@@ -56,4 +56,4 @@ Mount the default export of src/company-management/CompanyManagement.jsx under t
 Review dependencies before merging. React, React DOM, React Router and Vite support the independent harness. FastAPI, Pydantic with email validation, PyMySQL, Uvicorn and python-dotenv supply the API, configuration and driver. httpx supports tests. No root entry points need changes for standalone use.
 
 See [API](API_DOCUMENTATION.md), [tests](TESTING.md), [progress](PROGRESS.md) and [limitations](KNOWN_ISSUES.md).
-See [restricted hosting and GitHub instructions](DEPLOYMENT.md). Both router and transaction dependencies must be replaced before enabling hosted access.
+See [restricted hosting and GitHub instructions](DEPLOYMENT.md). Use one worker. Sessions expire after 30 minutes or on restart.

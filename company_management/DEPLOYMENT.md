@@ -1,10 +1,10 @@
 # Release checklist
 
-The hosted application only exposes GET /health. A hosted frontend cannot administer a company yet.
+The hosted application requires administrator sign-in. GET /health is public.
 
 ## Required before enabling administration
 
-- Integrate the team's authenticated owner context at both the router and transaction dependencies. Derive tenant membership and role on the server. Separate the mock acceptance route from the authenticated router before mounting it. Test unauthenticated, wrong-role and cross-company requests. Keep APP_ENV=production. Never enable the development owner on a public service.
+- Run a single Uvicorn worker on one instance. The administrator belongs to ADMIN_COMPANY_ID (default demo). Provision once from a trusted operator workstation using python -m company_management.provision with a high entropy password on standard input. Never include the password in source, command arguments or Vite variables. The command creates the separate administrator table and refuses to replace an owner. Keep APP_ENV=production. Mock acceptance is SQLite-only.
 - Obtain lead approval for SQL and the shared resource contract. This implementation targets super_admin_dev only. Before real company data, provision a separate approved production database and migrate the hard-coded development database checks and schema with review. Do not run seed or initialization scripts during deployment.
 - Confirm a protected preview or approved domain and the actual Render egress IP ranges. Keep the frontend private until access control is integrated.
 
@@ -37,7 +37,7 @@ git push -u origin main
 4. For the development database verification only, set DB_HOST to the public DNS hostname in the TiDB Connect panel, DB_PORT=4000, DB_NAME=super_admin_dev, DB_SSL_CA=certs/isrgrootx1.pem and DB_SSL_VERIFY=true. Enter the full DB_USER and DB_PASSWORD through Render's secret environment fields. Use a database-scoped account and keep secrets out of Git, logs and Vercel. The read-only setup check needs SELECT on the development tables.
 5. Under Render service Connect → Outbound, obtain the actual region-specific IP ranges. In TiDB Cloud public endpoint firewall settings allow the required outbound ranges or dedicated egress addresses only. Keep TCP 4000 reachable from Render. Avoid opening access to all IPs. Vercel and browsers do not connect to TiDB.
 6. In a Render shell or private job with the same environment and network run `python -m company_management.tidb_setup` without --init. Require verified TLS, nine tables and demo settings. /health is process liveness only. Local success cannot verify Render networking.
-7. Verify GET /health returns 200 and /api/dashboard, /docs and /openapi.json return 404 in this restricted release. A working owner interface requires the authentication work above.
+7. Verify GET /health returns 200, anonymous /api/dashboard returns 401, and /docs and /openapi.json return 404. Test login, dashboard and logout.
 
 ## Vercel after deployment approval
 

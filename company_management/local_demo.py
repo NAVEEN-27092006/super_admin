@@ -4,11 +4,12 @@ import sqlite3
 from pathlib import Path
 from threading import Lock
 from fastapi import Depends, HTTPException
-from .main import app, transaction, development_owner, db, local_development
+from .main import create_app, transaction, development_owner, db, local_development
 
 if not local_development():
     raise RuntimeError("Set APP_ENV=development for the local demo")
 
+app = create_app(disposable=True)
 connection = sqlite3.connect(":memory:", check_same_thread=False)
 connection.row_factory = sqlite3.Row
 connection.execute("PRAGMA foreign_keys=ON")

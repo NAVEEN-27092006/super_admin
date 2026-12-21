@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react'
 import {useSearchParams} from 'react-router-dom'
-import {load,request} from './api'
+import {demo,load,request,login,logout} from './api'
 import {Table,Field,Select} from './controls'
 import {Employees,Groups,Invitations} from './People'
 import './theme.css'
@@ -56,6 +56,36 @@ export function Feedback({busy,error,retry}){
 }
 
 export default function CompanyManagement(){
+  const [authenticated,setAuthenticated]=useState(demo)
+  const [message,setMessage]=useState('')
+  const [pending,setPending]=useState(false)
+  useEffect(()=>{
+    const end=()=>setAuthenticated(false)
+    window.addEventListener('admin-logout',end)
+    return ()=>window.removeEventListener('admin-logout',end)
+  },[])
+  async function submit(event){
+    event.preventDefault()
+    const form=new FormData(event.currentTarget)
+    setPending(true)
+    setMessage('')
+    try{
+      await login(form.get('username'),form.get('password'))
+      setAuthenticated(true)
+    }catch(e){setMessage(e.message)}
+    finally{setPending(false)}
+  }
+  if(authenticated)return <Dashboard signOut={()=>logout().catch(()=>setMessage('Signed out locally. Server revocation could not be confirmed.'))}/>
+  return <div className="cm"><form onSubmit={submit} style={{maxWidth:420,margin:'8vh auto'}}>
+    <h1>Administrator sign in</h1>
+    <label>Username<input name="username" autoComplete="username" required/></label>
+    <label>Password<input name="password" type="password" autoComplete="current-password" required/></label>
+    {message&&<p role="alert">{message}</p>}
+    <button disabled={pending}>{pending?'Signing in…':'Sign in'}</button>
+  </form></div>
+}
+
+function Dashboard({signOut}){
   const [params,setParams]=useSearchParams()
   const page=Object.hasOwn(pages,params.get('companyTab'))?params.get('companyTab'):'Overview'
   const Page=pages[page]
@@ -94,7 +124,8 @@ export default function CompanyManagement(){
   return <div className="cm">
     {import.meta.env.DEV && import.meta.env.VITE_LOCAL_DEMO==='true' && <p>Local demo · SQLite data resets when the API restarts.</p>}
     <nav aria-label="Company management">{Object.keys(pages).map(p=>
-      <button key={p} disabled={busy} aria-current={p===page?'page':undefined} onClick={()=>go(p)}>{p}</button>)}</nav>
+      <button key={p} disabled={busy} aria-current={p===page?'page':undefined} onClick={()=>go(p)}>{p}</button>)}
+      {!demo&&<button onClick={signOut}>Sign out</button>}</nav>
     <div className="line"><h1>{page}</h1><button disabled={busy} className="plain" onClick={refresh}>Refresh</button></div>
     <Feedback busy={busy} error={error} retry={refresh}/>
     {data&&<fieldset className="content" disabled={busy} key={page+':'+open+':'+revision}>

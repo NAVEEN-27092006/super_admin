@@ -20,7 +20,12 @@ try{
   assert.match(render(Feedback,{busy:true}),/role="status"/)
   assert.match(render(Feedback,{error:'Offline'}),/role="alert".*Offline/)
   if(process.argv.includes('--live')){
-    const {load}=await vite.ssrLoadModule('/api.js')
+    const {load,login,logout,demo}=await vite.ssrLoadModule('/api.js')
+    if(!demo){
+      const chunks=[]
+      for await(const chunk of process.stdin)chunks.push(chunk)
+      await login('admin',Buffer.concat(chunks).toString().trim())
+    }
     const {pages}=await vite.ssrLoadModule('/CompanyManagement.jsx')
     const data=await load()
     const props={...data,date:s=>s.slice(0,10),open:''}
@@ -31,13 +36,15 @@ try{
     const editor=render(pages.Groups,{...props,open:'new'})
     for(const resource of Object.keys(data.resources.resources))
       assert.ok(editor.includes(resource))
-    const detail=render(pages.Employees,{...props,open:'fixture',
-      employees:[{...employee,id:'fixture',name:'Test',email:'test@example.com',
-        created_at:'2026-01-01',status:'active',groups:[]} ]})
+    const selected=data.employees[0]||{...employee,id:'fixture',name:'Test',email:'test@example.com',
+        created_at:'2026-01-01',status:'active',groups:[]}
+    const detail=render(pages.Employees,{...props,open:selected.id,employees:[selected]})
+    console.log('Employee detail source:',data.employees.length?'API':'empty company fixture')
     assert.match(detail,/Individual permissions/)
     assert.equal(data.dashboard.employees,data.employees.length)
     assert.equal(data.dashboard.groups,data.groups.length)
     assert.equal(data.dashboard.pending,data.invitations.filter(i=>i.status==='pending').length)
+    if(!demo)await logout()
     console.log('Six pages and two permission editors rendered. API counts agree.')
   }
   global.fetch=async()=>new Response(JSON.stringify({detail:'Database unavailable'}),{status:503})

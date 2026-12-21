@@ -29,3 +29,4 @@ Example group body
 An employee inherits the union of current group grants with {"restrictions":null}. Use {"restrictions":{}} to deny all or {"restrictions":{"orders":["view"]}} for a subset. The server validates subsets on write and intersects on every read. Stored restrictions can become applicable again when a grant returns. Status is separate from permission calculation. No customer API enforcement is performed.
 
 Only pending invitations can be cancelled or mock accepted. Expiry after seven days is evaluated when accessing invitations or the dashboard. Lists are unpaginated. The frontend filters locally.
+TiDB environments require POST /api/auth/login with username and password. Use the returned token as Authorization Bearer on all administrative requests. POST /api/auth/logout revokes it. Mock acceptance is available only in the disposable SQLite demo.
