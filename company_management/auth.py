@@ -168,19 +168,17 @@ def new_hash(data):
 
 
 @router.post("/register", status_code=201)
-def register(data: Registration, tasks: BackgroundTasks):
+def register(data: Registration):
     throttle()
-    mail.config()
     with database() as store:
         store.company = str(uuid4())
         admin = dict(id=str(uuid4()), email=data.email)
         store.insert("companies", name=data.company_name)
         store.insert("company_settings", email=data.email, description="", address="", logo="", date_format="ISO")
         store.insert("company_administrators", **admin, username=admin["id"], full_name=data.full_name,
-                     email_verified=0, is_owner=1, **new_hash(data))
-        issue(store, admin, VERIFY, tasks)
+                     email_verified=1, is_owner=1, **new_hash(data))
         audit(store, admin["id"], "register")
-    return {"verification_required": True}
+    return {"verification_required": False}
 
 
 @router.post("/verify-email", status_code=204)
