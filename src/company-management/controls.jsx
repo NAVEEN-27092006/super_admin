@@ -51,13 +51,13 @@ export function Summary({permissions}) {
 
 export function Limits({employee,groups,save}) {
   const max=employeeMax(groups,employee)
-  const [limited,setLimited]=useState(employee.restrictions!==null)
-  const [value,set]=useState(employee.restrictions===null?max:employee.effective)
+  const [value,set]=useState(()=>Object.fromEntries(Object.entries(max).map(([r,ops])=>
+    [r,ops.filter(op=>employee.restrictions?.[r]?.includes(op))])))
+  if(employee.is_owner)return <p>Owners have all approved operations while active.</p>
   return <section><h3>Individual permissions</h3>
     <p>Current access · <Summary permissions={employee.effective}/></p>
-    <label><input type="checkbox" checked={limited} onChange={()=>setLimited(!limited)}/>Restrict group access</label>
-    {limited?<><p>Only checked operations are allowed. Leave all unchecked to deny all. Saving removes any restrictions outside current grants.</p>
-      <Matrix resources={max} value={value} set={set}/></>:<p>Inherit all assigned group permissions.</p>}
-    <button onClick={()=>save('employees/'+employee.id+'/permissions','PUT',{restrictions:limited?value:null})}>Save access</button>
+    <p>Only checked operations apply while active. Leave all unchecked to deny all.</p>
+    <Matrix resources={max} value={value} set={set}/>
+    <button onClick={()=>save('employees/'+employee.id+'/permissions','PUT',{restrictions:value})}>Save access</button>
   </section>
 }

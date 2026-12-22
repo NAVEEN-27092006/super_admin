@@ -1,12 +1,15 @@
 import os
+import secrets
+from datetime import date
 from urllib.parse import urlsplit
 from typing import Annotated
 import pymysql
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
+from pydantic import Field, SecretStr
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from . import auth, db, models as m, service as s
+from . import auth, audit, db, mail, models as m, service as s
 
 def local_development():
     return os.getenv("APP_ENV") == "development" and not any(
@@ -44,7 +47,19 @@ def transaction(company=Depends(auth.owner)):
             connection.close()  # Uncommitted work rolls back on disconnect.
 
 
-Database = Annotated[db.Store, Depends(transaction, scope="function")]
+def attributed(request: Request, store=Depends(transaction, scope="function")):
+    store.actor = getattr(request.state,"admin_id","local-demo")
+    return store
+
+
+Database = Annotated[db.Store, Depends(attributed)]
+
+
+@api.get("/monitoring")
+def monitoring(store: Database, employee: str = "", group: str = "", action: str = "",
+               status: str = "", day: date | None = Query(None, alias="date",lt=date.max),
+               limit: int = Query(100,ge=1,le=200), offset: int = Query(0,ge=0)):
+    return audit.events(store,employee,group,action,status,day,limit,offset)
 
 
 def health() -> dict[str, str]:
@@ -65,33 +80,52 @@ def ready(company=Depends(auth.owner)) -> dict[str, str]:
 
 
 @api.get("/resources")
-def resources() -> dict:
-    return s.CONFIG
+def resources(store: Database) -> dict:
+    catalog = s.catalog(store)
+    return {**(s.CONFIG if catalog is s.RESOURCES else {}), "resources":catalog,
+            "schema_version":2,"operation_ids":s.operation_ids(s.pairs(catalog,catalog))}
 
 
 @api.post("/permissions/validate")
-def validate(data: m.Permissions) -> m.Permissions:
-    return s.mapping(s.pairs(data))
+def validate(store: Database, data: m.Permissions) -> m.Permissions:
+    if "operation_ids" in data:
+        if len(data) != 1:
+            raise HTTPException(422,"Use one permission format")
+        try:
+            data = m.from_ids(data,"permissions")["permissions"]
+        except ValueError:
+            raise HTTPException(422,"Invalid operation IDs")
+    return s.mapping(s.pairs(data,s.catalog(store)))
 
 
 @api.get("/groups")
 def groups(store: Database) -> list[m.Group]:
+    audit.record(store,"groups","list",None,groups=[])
     return s.groups(store)
 
 
 @api.post("/groups", status_code=201)
 def create_group(store: Database, data: m.GroupInput) -> m.Group:
-    return s.save_group(store, data)
+    result = s.save_group(store, data)
+    audit.record(store,"groups","create",result.id)
+    return result
 
 
 @api.get("/groups/{key}")
 def group(store: Database, key: str) -> m.Group:
-    return s.find(s.groups(store), key)
+    result = s.find(s.groups(store), key)
+    audit.record(store,"groups","read",key)
+    return result
 
 
 @api.put("/groups/{key}")
 def edit_group(store: Database, key: str, data: m.GroupInput) -> m.Group:
-    return s.save_group(store, data, key)
+    previous = s.find(s.groups(store),key)
+    result = s.save_group(store, data, key)
+    audit.record(store,"groups","update",key)
+    if previous.permissions != result.permissions:
+        audit.record(store,"groups","permissions",key)
+    return result
 
 
 @api.get("/groups/{key}/members")
@@ -107,22 +141,27 @@ def group_permissions(store: Database, key: str) -> m.Permissions:
 
 @api.put("/groups/{key}/permissions")
 def grant(store: Database, key: str, data: m.Permissions) -> m.Group:
-    return edit_group(store, key, m.GroupInput(name=group(store,key).name, permissions=data))
+    grants = validate(store,data)
+    return edit_group(store, key, m.GroupInput(name=group(store,key).name, permissions=grants))
 
 
 @api.delete("/groups/{key}", status_code=204)
 def delete_group(store: Database, key: str):
     s.remove_record(store,"groups", key)
+    audit.record(store,"groups","delete",key)
 
 
 @api.get("/employees")
 def employees(store: Database) -> list[m.Employee]:
+    audit.record(store,"employees","list",None,groups=[])
     return s.employees(store)
 
 
 @api.get("/employees/{key}")
 def employee(store: Database, key: str) -> m.Employee:
-    return s.find(s.employees(store), key)
+    result = s.find(s.employees(store), key)
+    audit.record(store,"employees","read",key,groups=result.groups)
+    return result
 
 
 @api.put("/employees/{key}")
@@ -132,13 +171,16 @@ def profile(store: Database, key: str, data: m.Profile) -> m.Employee:
     if store.rows("invitations", pending_email=data.email):
         raise HTTPException(409,"Pending invitation uses this email")
     store.update("employees", key, **data.model_dump())
-    return employee(store,key)
+    audit.record(store,"employees","update",key)
+    return s.find(s.employees(store),key)
 
 
 @api.put("/employees/{key}/groups")
 def assign(store: Database, key: str, data: m.Ids) -> m.Employee:
+    old = {r["group_id"] for r in store.rows("employee_groups",employee_id=key)}
     s.assign(store,key,data)
-    return employee(store,key)
+    audit.record(store,"employees","assign",key,groups=sorted(old.union(data)))
+    return s.find(s.employees(store),key)
 
 
 @api.get("/employees/{key}/permissions")
@@ -150,11 +192,13 @@ def effective(store: Database, key: str) -> m.Employee:
 def restrict(store: Database, key: str,
              data: m.Limits) -> m.Employee:
     s.restrict(store,key,data.restrictions)
-    return employee(store,key)
+    audit.record(store,"employees","permissions",key)
+    return s.find(s.employees(store),key)
 
 
 @api.delete("/employees/{key}", status_code=204)
 def delete_employee(store: Database, key: str):
+    audit.record(store,"employees","delete",key)
     s.remove_record(store,"employees",key)
 
 
@@ -164,8 +208,36 @@ def invitations(store: Database) -> list[m.Invitation]:
 
 
 @api.post("/invitations",status_code=201)
-def invite(store: Database, data: m.Invite) -> m.Invitation:
-    return s.invite(store,data)
+def invite(store: Database, data: m.Invite, tasks: BackgroundTasks, request: Request) -> m.Invitation:
+    token = None
+    if not request.app.state.disposable:
+        mail.config()
+        token = secrets.token_urlsafe(32)
+    result = s.invite(store,data,auth.digest(token) if token else None)
+    audit.record(store,"invitations","create",result.id,groups=result.groups)
+    if token:
+        tasks.add_task(mail.deliver, result.email, token, "accept-invite")
+    return result
+
+
+class AcceptInvite(auth.Token):
+    full_name: m.Name
+    password: SecretStr = Field(min_length=12,max_length=256)
+
+
+def accept_invite(data: AcceptInvite):
+    name = data.full_name.strip()
+    if not name:
+        raise HTTPException(422,"Full name required")
+    with auth.database() as store:
+        rows = store.run("SELECT company_id,id FROM invitations WHERE invite_token_hash=%s "
+                         "AND status='pending' AND expires_at>%s"+auth.locking(store),
+                         auth.digest(data.token.get_secret_value()),s.now())
+        if not rows:
+            raise HTTPException(400,"Invalid or expired invitation")
+        store.company = rows[0]["company_id"]
+        s.transition(store, rows[0]["id"], m.Acceptance(name=name),auth.new_hash(data))
+    return {"status":"accepted"}
 
 
 @api.get("/invitations/{key}")
@@ -175,7 +247,9 @@ def invitation(store: Database, key: str) -> m.Invitation:
 
 @api.patch("/invitations/{key}")
 def cancel(store: Database, key: str, data: m.Transition) -> m.Invitation:
-    return s.transition(store,key)
+    result = s.transition(store,key)
+    audit.record(store,"invitations","cancel",key,groups=result.groups)
+    return result
 
 
 @mock.post("/invitations/{key}/mock-accept", dependencies=[Depends(development_owner)])
@@ -222,6 +296,8 @@ def create_app(*, disposable=False):
     @application.exception_handler(RequestValidationError)
     async def validation_error(request, exc):
         # FastAPI includes submitted values by default, including sensitive fields.
+        if request.url.path == "/api/invitations/accept":
+            return JSONResponse(status_code=422, content={"detail":"Invalid invitation or employee details"})
         if request.url.path.startswith("/api/auth/"):
             return JSONResponse(status_code=422, content={"detail":"Invalid login request"})
         return JSONResponse(status_code=422, content={"detail":[
@@ -229,7 +305,13 @@ def create_app(*, disposable=False):
 
     @application.middleware("http")
     async def security_headers(request, call_next):
-        response = await call_next(request)
+        origin = request.headers.get("origin")
+        if request.method not in {"GET","HEAD","OPTIONS"} and (
+                (origin and origin not in origins) or
+                request.headers.get("sec-fetch-site") == "cross-site" and not origin):
+            response = JSONResponse(status_code=403, content={"detail":"Untrusted request origin"})
+        else:
+            response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -237,8 +319,10 @@ def create_app(*, disposable=False):
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         return response
     application.add_middleware(CORSMiddleware, allow_origins=origins,
-        allow_methods=["GET","POST","PUT","PATCH","DELETE"], allow_headers=["Content-Type","Authorization"])
+        allow_credentials=True, allow_methods=["GET","POST","PUT","PATCH","DELETE"],
+        allow_headers=["Content-Type","Authorization"])
     application.add_api_route("/health", health, methods=["GET"])
+    application.state.disposable = disposable
     if disposable:
         if not local:
             raise RuntimeError("SQLite demo is local only")
@@ -246,6 +330,7 @@ def create_app(*, disposable=False):
         application.include_router(mock)
     else:
         application.include_router(auth.router)
+        application.add_api_route("/api/invitations/accept",accept_invite,methods=["POST"])
     application.include_router(api)
     return application
 

@@ -9,6 +9,16 @@ services:
     envVars:
       - key: APP_ENV
         value: production
+      - key: APP_URL
+        value: https://super-admin-three-omega.vercel.app
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
       - key: CORS_ORIGINS
         value: https://super-admin-three-omega.vercel.app
       - key: DB_HOST

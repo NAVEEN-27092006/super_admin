@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Literal, Annotated
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 Name = Annotated[str, Field(min_length=1, max_length=120)]
 Ids = list[Annotated[str, Field(min_length=1, max_length=36)]]
@@ -11,8 +11,28 @@ class Input(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+def from_ids(data, field):
+    if not isinstance(data, dict) or "operation_ids" not in data or field in data:
+        return data
+    values = data["operation_ids"]
+    if not isinstance(values, list):
+        raise ValueError("Expected operation IDs")
+    grants = {}
+    for oid in values:
+        if not isinstance(oid, str) or oid.count(".") != 1:
+            raise ValueError("Expected resource.operation")
+        resource, op = oid.split(".")
+        grants.setdefault(resource, []).append(op)
+    return {**{k:v for k,v in data.items() if k != "operation_ids"}, field:grants}
+
+
 class Limits(Input):
     restrictions: Permissions | None
+
+    @model_validator(mode="before")
+    @classmethod
+    def unpack(cls, data):
+        return from_ids(data, "restrictions")
 
 
 class Contact(Input):
@@ -38,8 +58,14 @@ class GroupInput(Input):
     name: Name
     permissions: Permissions
 
+    @model_validator(mode="before")
+    @classmethod
+    def unpack(cls, data):
+        return from_ids(data, "permissions")
+
 
 class Group(BaseModel):
+    operation_ids: list[str]
     id: str
     name: str
     permissions: Permissions
@@ -51,6 +77,7 @@ class Invite(Contact):
 
 
 class Invitation(BaseModel):
+    operation_ids: list[str]
     id: str
     email: str
     groups: Ids
@@ -65,6 +92,9 @@ class Profile(Contact):
 
 
 class Employee(BaseModel):
+    is_owner: bool = False
+    operation_ids: list[str]
+    effective_operation_ids: list[str]
     id: str
     name: str
     email: str
