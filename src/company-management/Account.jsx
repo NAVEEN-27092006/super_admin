@@ -51,7 +51,7 @@ export default function Account({initial,onLogin,onChange,onCancel}){
       }else{
         await request('auth/'+page,'POST',data)
         if(change||reset)onChange()
-        go('login',register?'Check your email for a verification link.':
+        go('login',register?'Account created. Please sign in.':
           forgot?'If the account exists, check your email for the next step.':
           verify?'Email verified. Sign in to continue.':'Password updated. Please sign in again.')
       }
@@ -81,7 +81,7 @@ export default function Account({initial,onLogin,onChange,onCancel}){
     <button disabled={pending}>{pending?'Please wait…':signIn?'Sign in':forgot?'Send recovery link':titles[page]}</button>
     <div className="line">
       {change?<button disabled={pending} type="button" className="plain" onClick={onCancel}>Cancel</button>:
-        (signIn?['register','forgot-password','verify-email']:['login']).map(next=>
+        (signIn?['register','forgot-password']:['login']).map(next=>
           <button disabled={pending} type="button" className="plain" key={next} onClick={()=>go(next)}>{titles[next]}</button>)}
     </div>
   </form></div>
