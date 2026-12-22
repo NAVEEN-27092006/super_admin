@@ -1,5 +1,6 @@
 import React,{useState} from 'react'
 import {demo} from './api'
+import {ArrowLeft,Pencil,Plus,Save,Send,Trash2,UserPlus} from 'lucide-react'
 import {Field,Select,Choices,Table,Limits,Matrix,Summary} from './controls'
 
 const match=(q,...fields)=>fields.join(' ').toLowerCase().includes(q.trim().toLowerCase())
@@ -57,12 +58,12 @@ function Profile({item,groups,save}) {
       <Field required maxLength={120} label="Name" value={name} set={setName}/>
       <Field required label="Email" type="email" value={email} set={setEmail}/>
       <Select label="Account status" options={['active','inactive']} value={state} set={setState}/>
-      <button>Save profile</button>
+      <button><Save/>Save profile</button>
     </div></form>
     <section><Choices label="Assigned groups" items={groups} value={ids} set={setIds}/>
-      <button onClick={()=>save(path+'/groups','PUT',ids)}>Save groups</button></section>
+      <button onClick={()=>save(path+'/groups','PUT',ids)}><Save/>Save groups</button></section>
     <Limits employee={item} groups={groups} save={save}/>
-    <button className="danger" onClick={()=>remove(save,path,'Remove '+item.email+' and all memberships?')}>Remove employee</button>
+    <button className="danger" onClick={()=>remove(save,path,'Remove '+item.email+' and all memberships?')}><Trash2/>Remove employee</button>
   </>
 }
 
@@ -71,17 +72,17 @@ export function Employees({employees,groups,save,date,open,select,go}) {
   const [filter,statusFilter]=useState('')
   const [group,setGroup]=useState('')
   const item=employees.find(e=>e.id===open)
-  if(item)return <><button className="plain" onClick={()=>select('')}>← Employees</button>
+  if(item)return <><button className="plain" onClick={()=>select('')}><ArrowLeft/>Employees</button>
     <h2>{item.name}</h2><p>Joined {date(item.created_at)} · Save one section at a time. Saving reloads all sections.</p>
     <Profile item={item} groups={groups} save={save}/></>
   return <><div className="line">{search(q,set)}
     <Select label="Status" options={[[ '', 'All statuses'],'active','inactive']} value={filter} set={statusFilter}/>
     <Select label="Group" options={[[ '', 'All groups'],...groups.map(g=>[g.id,g.name])]} value={group} set={setGroup}/>
-    <button onClick={()=>go('Invitations')}>Invite employee</button></div>
+    <button onClick={()=>go('Invitations')}><UserPlus/>Invite employee</button></div>
     <Table heads={['Employee','Email','Groups','Status','Joined','Details']}
       rows={employees.filter(e=>match(q,e.name,e.email)&&(!filter||filter===e.status)&&(!group||e.groups.includes(group)))
         .map(e=>[e.id,e.name,e.email,names(groups,e),status(e.status),date(e.created_at),
-          <button className="plain" onClick={()=>select(e.id)}>Manage</button>])}/>
+          <button className="plain" onClick={()=>select(e.id)}><Pencil/>Manage</button>])}/>
   </>
 }
 
@@ -93,11 +94,11 @@ function GroupEditor({item,employees,resources,save,select}) {
     e.preventDefault()
     save(item?'groups/'+item.id:'groups',item?'PUT':'POST',{name,permissions:value},true)
   }
-  return <><button className="plain" onClick={()=>select('')}>← Groups</button>
+  return <><button className="plain" onClick={()=>select('')}><ArrowLeft/>Groups</button>
     <form onSubmit={submit}><Field label="Group name" required maxLength={120} value={name} set={setName}/>
       <h3>Group permissions</h3><p>{resources.fixture && 'Development resource fixture'}</p>
       <div className="grid"><Matrix resources={resources.resources} value={value} set={set}/></div>
-      <button>Save group</button></form>
+      <button><Save/>Save group</button></form>
     {item&&<section><h3>Members ({item.members.length})</h3>
       <p>Membership changes save immediately and reload this page. Save permission edits first.</p>
       {search(q,query)}
@@ -108,7 +109,7 @@ function GroupEditor({item,employees,resources,save,select}) {
             save('employees/'+e.id+'/groups','PUT',has?e.groups.filter(id=>id!==item.id):[...e.groups,item.id])
         }}>{has?'Remove member':'Add member'}</button>]
       })}/>
-      <button className="danger" onClick={()=>remove(save,'groups/'+item.id,'Delete this group? Employees and invitations will lose the assignment.')}>Delete group</button>
+      <button className="danger" onClick={()=>remove(save,'groups/'+item.id,'Delete this group? Employees and invitations will lose the assignment.')}><Trash2/>Delete group</button>
     </section>}</>
 }
 
@@ -117,9 +118,9 @@ export function Groups(props) {
   const {groups,open,select}=props
   const item=groups.find(g=>g.id===open)
   if(item||open==='new')return <GroupEditor {...props} item={item}/>
-  return <><div className="line">{search(q,set)}<button onClick={()=>select('new')}>Create group</button></div>
+  return <><div className="line">{search(q,set)}<button onClick={()=>select('new')}><Plus/>Create group</button></div>
     <Table heads={['Group','Members','Permissions','Details']} rows={groups.filter(g=>match(q,g.name))
-      .map(g=>[g.id,g.name,g.members.length,<Summary permissions={g.permissions}/>,<button className="plain" onClick={()=>select(g.id)}>Manage</button>])}/></>
+      .map(g=>[g.id,g.name,g.members.length,<Summary permissions={g.permissions}/>,<button className="plain" onClick={()=>select(g.id)}><Pencil/>Manage</button>])}/></>
 }
 
 export function Invitations({groups,invitations,save,date}) {
@@ -138,10 +139,10 @@ export function Invitations({groups,invitations,save,date}) {
     </div>:'—'
   }
   return <><form onSubmit={e=>{e.preventDefault();save('invitations','POST',{email,groups:ids})}}>
-    <h3>Invite employee</h3><p>Invitations expire after seven days. {demo && 'Local demo uses mock acceptance.'}</p>
+    <h3><UserPlus/>Invite employee</h3><p>Invitations expire after seven days. {demo && 'Local demo uses mock acceptance.'}</p>
     <Field required type="email" label="Work email" value={email} set={setEmail}/>
     <Choices label="Starting groups" items={groups} value={ids} set={set}/>
-    <button>Create invitation</button></form>
+    <button><Send/>Create invitation</button></form>
     <h3>Invitation history</h3><div className="line">{search(q,query)}
       <Select label="Status" options={[['','All statuses'],'pending','accepted','cancelled','expired']} value={filter} set={setFilter}/></div>
     <Table heads={['Email','Groups','Created','Expires','Status','Actions']} rows={[...invitations]
