@@ -138,7 +138,7 @@ export function Invitations({groups,invitations,save,date}) {
     </div>:'—'
   }
   return <><form onSubmit={e=>{e.preventDefault();save('invitations','POST',{email,groups:ids})}}>
-    <h3>Invite employee</h3><p>No email is sent. {demo && 'Mock acceptance creates an employee.'}</p>
+    <h3>Invite employee</h3><p>Invitations expire after seven days. {demo && 'Local demo uses mock acceptance.'}</p>
     <Field required type="email" label="Work email" value={email} set={setEmail}/>
     <Choices label="Starting groups" items={groups} value={ids} set={set}/>
     <button>Create invitation</button></form>

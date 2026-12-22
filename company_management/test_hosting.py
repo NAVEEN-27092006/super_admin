@@ -7,25 +7,98 @@ from .main import create_app
 
 class Hosting(unittest.TestCase):
     @patch.dict(os.environ, APP_ENV="production", CORS_ORIGINS="https://example.vercel.app")
-    def test_login(self):
-        from . import auth
+    def test_safe_errors_and_headers(self):
         client = TestClient(create_app())
-        salt = os.urandom(16)
-        row = dict(username="admin", company_id=auth.company_id(), salt=salt,
-                   password_hash=auth.derive("test-only", salt))
-        with patch.object(auth, "account", return_value=row):
-            data = {"username":"admin", "password":"wrong"}
-            self.assertEqual(client.post("/api/auth/login", json=data).status_code,401)
-            data["password"]="test-only"
-            result = client.post("/api/auth/login", json=data)
-            self.assertEqual(result.headers["cache-control"],"no-store")
-            headers={"Authorization":"Bearer "+result.json()["token"]}
-            self.assertEqual(client.get("/api/resources",headers=headers).status_code,200)
-            self.assertEqual(client.post("/api/auth/logout",headers=headers).status_code,204)
-            self.assertEqual(client.get("/api/resources",headers=headers).status_code,401)
+        result = client.post("/api/auth/login", json={"password":"must-not-be-echoed"})
+        self.assertEqual(result.status_code,422)
+        self.assertNotIn("must-not-be-echoed",result.text)
+        self.assertEqual(result.headers["cache-control"],"no-store")
+        self.assertIn("strict-transport-security",result.headers)
+        self.assertEqual(client.get("/api/ready").status_code,401)
+        with patch.dict(os.environ,CORS_ORIGINS="https://example.vercel.app/path"):
+            self.assertRaises(RuntimeError, create_app)
+
+    @patch.dict(os.environ, APP_ENV="production", CORS_ORIGINS="https://example.vercel.app")
+    def test_throttled_login(self):
+        from . import auth
+        from collections import deque
+        import time
+        with patch.object(auth, "attempts", deque([time.monotonic()]*10)):
+            r=TestClient(create_app()).post("/api/auth/login",json={"username":"a","password":"b"})
+            self.assertEqual(r.status_code,429)
+
+    @patch.dict(os.environ, APP_ENV="development", SMTP_HOST="", APP_URL="http://localhost:5173")
+    def test_login(self):
+        import sqlite3
+        from contextlib import contextmanager
+        from collections import deque
+        from . import auth, db, migrate
+        from fastapi import HTTPException
+        conn=sqlite3.connect(":memory:",check_same_thread=False)
+        self.addCleanup(conn.close)
+        conn.row_factory=sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        for statement in [*migrate.plan(),*migrate.additions()]:
+            conn.execute(statement.replace(" ON UPDATE CURRENT_TIMESTAMP","")
+                         .replace("ADD COLUMN IF NOT EXISTS","ADD COLUMN"))
+
+        @contextmanager
+        def database():
+            try:
+                with conn:
+                    yield db.Store(conn,None,True)
+            except sqlite3.IntegrityError:
+                raise HTTPException(409,"Duplicate")
+
+        client=TestClient(create_app())
+        def post(path,data,status):
+            result=client.post("/api/auth/"+path,json=data)
+            self.assertEqual(result.status_code,status,path)
+            return result
+
+        with patch.object(auth,"database",database), patch.object(auth,"attempts",deque()), \
+                patch.object(auth.mail,"deliver") as deliver:
+            password="Unique test password"
+            login={"email":"owner@example.com","password":password,"remember_me":True}
+            reg=dict(full_name="Owner",company_name="Demo",confirm_password=password,
+                     email=login["email"],password=password)
+            post("register",reg,201)
+            token=deliver.call_args.args[1]
+            post("register",reg,409)
+            post("login",login,403)
+            post("verify-email",{"token":token},204)
+            post("verify-email",{"token":token},400)
+            post("login",{**login,"password":"incorrect"},401)
+            result=post("login",login,200)
+            self.assertIn("HttpOnly",result.headers["set-cookie"])
+            self.assertEqual(result.json()["expires_in"],604800)
+            self.assertEqual(client.get("/api/auth/session").status_code,200)
+            post("logout",{},204)
+            self.assertEqual(client.get("/api/auth/session").status_code,401)
+            post("login",login,200)
+            post("forgot-password",{"email":login["email"]},202)
+            raw=deliver.call_args.args[1]
+            new="Replacement password"
+            data={"token":raw,"password":new,"confirm_password":new}
+            post("reset-password",data,204)
+            post("reset-password",data,400)
+            self.assertEqual(client.get("/api/auth/session").status_code,401)
+            auth.attempts.clear()
+            login["password"]=new
+            post("login",login,200)
+            post("change-password",dict(current_password=new,password=password,
+                                         confirm_password=password),204)
+            self.assertEqual(client.get("/api/auth/session").status_code,401)
+            login["password"]=password
+            post("login",login,200)
+            post("logout-all",{},204)
+            actions={r[0] for r in conn.execute("SELECT action FROM audit_logs")}
+            self.assertTrue({"register","login","logout","logout-all","password-reset",
+                             "password-changed"} <= actions)
+            self.assertEqual(client.get("/api/auth/session").status_code,401)
             with patch.object(auth,"TTL",0):
-                token=client.post("/api/auth/login",json=data).json()["token"]
-                self.assertEqual(client.get("/api/resources",headers={"Authorization":"Bearer "+token}).status_code,401)
+                post("login",dict(login,remember_me=False),200)
+                self.assertEqual(client.get("/api/auth/session").status_code,401)
 
     def test_hosted(self):
         origin = "https://example.vercel.app"

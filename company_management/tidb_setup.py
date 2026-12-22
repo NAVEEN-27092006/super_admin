@@ -25,7 +25,8 @@ def statements(filename):
 
 
 def check(initialize=False):
-    if initialize and os.getenv("APP_ENV") != "development":
+    target = db.database_name()
+    if initialize and (db.production() or os.getenv("APP_ENV") != "development"):
         raise RuntimeError("Initialization requires development mode")
     with db.connect(bootstrap=initialize) as conn, conn.cursor() as cur:
         cur.execute("SELECT 1 AS probe")
@@ -41,7 +42,7 @@ def check(initialize=False):
                 cur.execute("CREATE DATABASE IF NOT EXISTS super_admin_dev")
                 conn.select_db("super_admin_dev")
         cur.execute("SELECT DATABASE() AS db_name")
-        if cur.fetchone()["db_name"] != "super_admin_dev":
+        if cur.fetchone()["db_name"] != target:
             raise RuntimeError("Unexpected database")
         if initialize:
             for sql in statements("schema.sql"):
@@ -52,7 +53,10 @@ def check(initialize=False):
         found = {next(iter(row.values())) for row in cur.fetchall()}
         missing = TABLES - found
         if missing:
-            raise RuntimeError(f"{len(missing)} tables missing. Run with --init.")
+            raise RuntimeError(f"{len(missing)} management tables missing. Check migrations.")
+        if db.production():
+            print("Production management tables found. No seed data accessed.")
+            return
         cur.execute("SELECT 1 FROM companies c JOIN company_settings s "
                     "ON c.company_id=s.company_id WHERE c.company_id=%s", ("demo",))
         if not cur.fetchone():

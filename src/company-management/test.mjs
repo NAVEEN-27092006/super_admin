@@ -2,12 +2,21 @@ import {createServer} from 'vite'
 import React from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
 import assert from 'node:assert/strict'
-const vite=await createServer({server:{middlewareMode:true,hmr:false},appType:'custom',optimizeDeps:{noDiscovery:true}})
+const vite=await createServer({server:{middlewareMode:true,hmr:false},appType:'custom',
+  optimizeDeps:{noDiscovery:true}})
 try{
   const {Matrix,employeeMax,Limits}=await vite.ssrLoadModule('/controls.jsx')
   const {Feedback}=await vite.ssrLoadModule('/CompanyManagement.jsx')
   const {request}=await vite.ssrLoadModule('/api.js')
   const render=(component,props)=>renderToStaticMarkup(React.createElement(component,props))
+  const {default:Account}=await vite.ssrLoadModule('/Account.jsx')
+  for(const page of ['login','register','forgot-password','verify-email','reset-password','change-password']){
+    const form=render(Account,{initial:{page}})
+    assert.match(form,/<form/)
+    if(page==='login')assert.match(form,/remember_me/)
+    if(page==='register')assert.match(form,/company_name/)
+    if(page==='reset-password')assert.match(form,/confirm_password/)
+  }
   const html=render(Matrix,{resources:{custom:['inspect','ship'],payments:['view']},value:{custom:['ship']}})
   assert.match(html,/inspect/)
   assert.equal(html.match(/checkbox/g).length,3)
@@ -49,6 +58,13 @@ try{
   }
   global.fetch=async()=>new Response(JSON.stringify({detail:'Database unavailable'}),{status:503})
   await assert.rejects(request('dashboard'),/Database unavailable/)
+  let attempts=0
+  global.fetch=async()=>++attempts===1?new Response('busy',{status:502}):new Response('{}')
+  assert.deepEqual(await request('dashboard'),{})
+  assert.equal(attempts,2)
+  attempts=0
+  await assert.rejects(request('groups','POST',{}),/Service unavailable/)
+  assert.equal(attempts,1)
   global.fetch=async()=>{throw Error()}
   await assert.rejects(request('dashboard'),/Cannot reach/)
   console.log('Permission controls, feedback and request failures passed')
