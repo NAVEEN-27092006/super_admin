@@ -5,6 +5,7 @@ from pathlib import Path
 from threading import Lock
 from fastapi import Depends, HTTPException
 from .main import create_app, transaction, development_owner, db, local_development
+from .migrate import additions
 
 if not local_development():
     raise RuntimeError("Set APP_ENV=development for the local demo")
@@ -17,6 +18,9 @@ for filename in ("schema.sql", "seed.sql"):
     sql = Path(__file__).with_name(filename).read_text().split("USE super_admin_dev;")[1]
     connection.executescript(sql.replace(" ON UPDATE CURRENT_TIMESTAMP", "")
                              .replace("INSERT IGNORE", "INSERT OR IGNORE"))
+for statement in additions():
+    connection.execute(statement.replace("ADD COLUMN IF NOT EXISTS", "ADD COLUMN"))
+connection.commit()
 lock = Lock()
 
 

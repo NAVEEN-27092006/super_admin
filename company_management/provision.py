@@ -13,7 +13,7 @@ def provision():
         store = db.Store(conn, auth.company_id())
         store.one("companies")
         store.run((db.ROOT / "admin.sql").read_text(encoding="utf-8"))
-        store.insert("company_administrators", username="admin", salt=salt,
+        store.insert("company_administrators", id=auth.company_id(), username="admin", salt=salt,
                      password_hash=auth.derive(password, salt))
         conn.commit()
 

@@ -1,5 +1,9 @@
 {
   "framework": "vite",
+  "rewrites": [
+    {"source": "/accept-invite", "destination": "/index.html"},
+    {"source": "/api/:path*", "destination": "https://super-admin-dlu4.onrender.com/api/:path*"}
+  ],
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",

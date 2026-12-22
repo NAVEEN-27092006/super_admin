@@ -5,15 +5,27 @@ from pathlib import Path
 from uuid import uuid4
 from fastapi import HTTPException
 from .models import Employee, Group, Invitation, Settings
+from .audit import record
 
 CONFIG = json.loads(Path(__file__).with_name("resources.json").read_text())
 RESOURCES = CONFIG["resources"]
 
 
-def pairs(data):
+def catalog(db):
+    if not hasattr(db, "_catalog"):
+        raw = db.one("companies").get("approved_operations")
+        db._catalog = json.loads(raw) if raw is not None else RESOURCES
+    return db._catalog
+
+
+def operation_ids(grants):
+    return sorted(f"{r}.{op}" for r, op in grants)
+
+
+def pairs(data, resources):
     result = set()
     for resource, operations in data.items():
-        if resource not in RESOURCES or not set(operations) <= set(RESOURCES[resource]):
+        if resource not in resources or not set(operations) <= set(resources[resource]):
             raise HTTPException(422, "Unknown resource or unsupported operation")
         result.update((resource, op) for op in operations)
     return result
@@ -35,26 +47,32 @@ def index(rows, field, value):
 
 def grant_index(db, table, field):
     # Never return stale permissions removed from the shared resource configuration.
-    valid = (r for r in db.rows(table)
-             if r["operation_id"] in RESOURCES.get(r["resource_id"], ()))
-    return index(valid, field, lambda r: (r["resource_id"], r["operation_id"]))
+    resources = catalog(db)
+    grants = defaultdict(list)
+    for row in db.rows(table):
+        resource = row["resource_id"]
+        op = row["operation_id"].removeprefix(resource + ".")
+        if op in resources.get(resource, ()):
+            grants[row[field]].append((resource, op))
+    return grants
 
 
 def replace_grants(db, table, field, key, grants):
     db.remove(table, field, key)
     for resource, op in sorted(grants):
-        db.insert(table, **{field: key}, resource_id=resource, operation_id=op)
+        db.insert(table, **{field: key}, resource_id=resource, operation_id=f"{resource}.{op}")
 
 
 def groups(db):
     members = index(db.rows("employee_groups"), "group_id", lambda r: r["employee_id"])
     grants = grant_index(db, "group_permissions", "group_id")
-    return [Group(**r, members=members[r["id"]], permissions=mapping(grants[r["id"]]))
+    return [Group(**r, members=members[r["id"]], permissions=mapping(grants[r["id"]]),
+                  operation_ids=operation_ids(grants[r["id"]]))
             for r in db.rows("groups")]
 
 
 def save_group(db, data, key=None):
-    grants = pairs(data.permissions)
+    grants = pairs(data.permissions, catalog(db))
     if key is None:
         key = str(uuid4())
         db.insert("groups", id=key, name=data.name)
@@ -95,10 +113,14 @@ def employees(db):
     for row in db.rows("employees"):
         key = row["id"]
         allowed = maximum(grants, links[key])
-        restricted = set(limits[key]) if row["restricted"] else None
-        effective = allowed if restricted is None else allowed & restricted
+        restricted = set(limits[key]) if row["restricted"] else set()
+        effective = pairs(catalog(db), catalog(db)) if row.get("is_owner") else allowed & restricted
+        if row["status"] != "active":
+            effective = set()
         result.append(Employee(**row, groups=links[key], effective=mapping(effective),
-                               restrictions=None if restricted is None else mapping(restricted)))
+                               operation_ids=operation_ids(restricted),
+                               effective_operation_ids=operation_ids(effective),
+                               restrictions=mapping(restricted)))
     return result
 
 
@@ -118,7 +140,7 @@ def assign(db, key, ids):
 def restrict(db, key, data):
     employee = find(employees(db), key)
     grants = grant_index(db, "group_permissions", "group_id")
-    requested = pairs(data or {})
+    requested = pairs(data or {}, catalog(db))
     if not requested <= maximum(grants, employee.groups):
         raise HTTPException(422, "Restrictions exceed group grants")
     db.update("employees", key, restricted=int(data is not None))
@@ -130,40 +152,50 @@ def now():
 
 
 def expire(db):
-    db.run("UPDATE invitations SET status='expired',pending_email=NULL "
-           "WHERE company_id=%s AND status='pending' AND expires_at<=%s", db.company, now())
+    for row in db.run("SELECT id FROM invitations WHERE company_id=%s AND status='pending' "
+                      "AND expires_at<=%s", db.company, now()):
+        key = row["id"]
+        db.update("invitations",key,status="expired",pending_email=None,invite_token_hash=None)
+        groups = [r["group_id"] for r in db.rows("invitation_groups", invitation_id=key)]
+        record(db,"invitations","expire",key,actor="system",groups=groups)
 
 
 def invitations(db):
     expire(db)
     links = index(db.rows("invitation_groups"), "invitation_id", lambda r: r["group_id"])
-    return [Invitation(**row, groups=links[row["id"]]) for row in db.rows("invitations")]
+    return [Invitation(**{**row, "operation_ids":json.loads(row.get("operation_ids") or "[]")},
+                       groups=links[row["id"]]) for row in db.rows("invitations")]
 
 
-def invite(db, data):
+def invite(db, data, token_hash=None):
     check_groups(db, data.groups)
     if db.rows("employees", email=data.email):
         raise HTTPException(409, "Employee already exists")
     expire(db)
     key = str(uuid4())
-    db.insert("invitations", id=key, email=data.email, pending_email=data.email,
+    db.insert("invitations", id=key, email=data.email, pending_email=data.email, invite_token_hash=token_hash,
               status="pending", created_at=now(), expires_at=now()+timedelta(days=7))
     for group in data.groups:
         db.insert("invitation_groups", invitation_id=key, group_id=group)
     return find(invitations(db), key)
 
 
-def transition(db, key, acceptance=None):
+def transition(db, key, acceptance=None, credentials=None):
     invitation = find(invitations(db), key)
     if invitation.status != "pending":
         raise HTTPException(409, "Only pending invitations can change")
     if acceptance:
         employee = str(uuid4())
         db.insert("employees", id=employee, name=acceptance.name,
-                  email=invitation.email, status="active", created_at=now())
+                  email=invitation.email, status="active", created_at=now(), **(credentials or {}))
         assign(db, employee, invitation.groups)
+        grants = grant_index(db,"group_permissions","group_id")
+        requested = {tuple(op.split(".",1)) for op in invitation.operation_ids}
+        restrict(db,employee,mapping(maximum(grants,invitation.groups) & requested))
+        record(db,"employees","create",employee,actor=employee,groups=invitation.groups)
+        record(db,"invitations","accept",key,actor=employee,employee=employee,groups=invitation.groups)
     db.update("invitations", key, status="accepted" if acceptance else "cancelled",
-              pending_email=None)
+              pending_email=None, invite_token_hash=None)
     return find(invitations(db), key)
 
 

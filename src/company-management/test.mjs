@@ -9,6 +9,14 @@ try{
   const {Feedback}=await vite.ssrLoadModule('/CompanyManagement.jsx')
   const {request}=await vite.ssrLoadModule('/api.js')
   const render=(component,props)=>renderToStaticMarkup(React.createElement(component,props))
+  const {default:Account}=await vite.ssrLoadModule('/Account.jsx')
+  for(const page of ['login','register','forgot-password','verify-email','reset-password','change-password']){
+    const form=render(Account,{initial:{page}})
+    assert.match(form,/<form/)
+    if(page==='login')assert.match(form,/remember_me/)
+    if(page==='register')assert.match(form,/company_name/)
+    if(page==='reset-password')assert.match(form,/confirm_password/)
+  }
   const html=render(Matrix,{resources:{custom:['inspect','ship'],payments:['view']},value:{custom:['ship']}})
   assert.match(html,/inspect/)
   assert.equal(html.match(/checkbox/g).length,3)

@@ -5,6 +5,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from fastapi import HTTPException
 from .main import create_app, transaction, db
+from .migrate import additions
 
 
 class Tests(unittest.TestCase):
@@ -16,6 +17,8 @@ class Tests(unittest.TestCase):
             sql = Path(__file__).with_name(file).read_text().split("USE super_admin_dev;")[1]
             self.conn.executescript(sql.replace(" ON UPDATE CURRENT_TIMESTAMP","")
                                     .replace("INSERT IGNORE","INSERT OR IGNORE"))
+        for statement in additions():
+            self.conn.execute(statement.replace("ADD COLUMN IF NOT EXISTS","ADD COLUMN"))
         self.conn.execute("INSERT INTO companies(company_id,name) VALUES ('other','Other')")
         self.conn.commit()
         self.company = "demo"
@@ -58,10 +61,15 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.call("GET",path),e)
         self.assertEqual(self.call("GET","groups/"+a+"/members"),[e])
         changed = self.call("PUT",path+"/groups",[a,b])
-        self.assertEqual(changed["effective"],{"food":["update","view"]})
+        self.assertEqual(changed["effective"],{})
         def limit(value,status=200):
             return self.call("PUT",path+"/permissions",{"restrictions":value},status)
         limit({"food":["delete"]},422)
+        self.assertEqual(self.call("PUT",path+"/permissions",{"operation_ids":["food.view"]})
+                         ["effective_operation_ids"],["food.view"])
+        self.call("PUT",path+"/permissions",{"operation_ids":["food.delete"]},422)
+        self.assertEqual(limit({"food":["update","view"]})["effective_operation_ids"],
+                         ["food.update","food.view"])
         self.assertEqual(limit({})["effective"],{})
         self.assertEqual(limit(None)["effective"],changed["effective"])
         limit({"food":["view"]})
@@ -94,11 +102,81 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.call("GET","invitations/"+second["id"])["status"],"expired")
         self.invite([])
 
+    def test_invite_token_and_monitoring(self):
+        from contextlib import contextmanager
+        from . import auth, mail
+        from .service import now
+
+        @contextmanager
+        def database():
+            with self.conn:
+                yield db.Store(self.conn,None,True)
+
+        original=self.client
+        self.client=TestClient(create_app())
+        self.client.app.dependency_overrides.update(original.app.dependency_overrides)
+        self.client.app.dependency_overrides[auth.owner]=lambda:self.company
+        with patch.object(auth,"database",database), patch.object(mail,"config"), \
+                patch.object(mail,"deliver") as delivery:
+            gid=self.group("Operations","view")
+            invitation=self.invite([gid])
+            email,raw,purpose=delivery.call_args.args
+            self.assertEqual((email,purpose),("a@example.com","accept-invite"))
+            self.assertNotIn(raw,str(invitation))
+            self.assertEqual(self.conn.execute("SELECT invite_token_hash FROM invitations").fetchone()[0],
+                             auth.digest(raw))
+            data=dict(token=raw,full_name="New Member",password="TestOnly-123456")
+            route="invitations/accept"
+            self.call("POST",route,{**data,"token":"x"*43},400)
+            self.call("POST",route,data)
+            self.call("POST",route,data,400)
+            person,=self.call("GET","employees")
+            self.assertEqual(person["groups"],[gid])
+            self.assertEqual(person["status"],"active")
+            self.assertNotIn("password_hash",person)
+            row=self.conn.execute("SELECT salt,password_hash FROM employees").fetchone()
+            self.assertEqual(auth.derive(data["password"],row["salt"]),row["password_hash"])
+            self.assertEqual(self.call("GET","invitations")[0]["status"],"accepted")
+            query=f"monitoring?employee={person['id']}&group={gid}&action=accept&status=success&date={now().date()}"
+            event,=self.call("GET",query)
+            self.assertEqual(event["operation_id"],"invitations.accept")
+            self.assertNotIn(raw,str(event))
+            self.company="other"
+            self.assertEqual(self.call("GET","monitoring"),[])
+            self.company="demo"
+            for reason in ("cancelled","expired"):
+                inv=self.call("POST","invitations",dict(email=reason+"@example.com",groups=[]),201)
+                data["token"]=delivery.call_args.args[1]
+                if reason=="cancelled":
+                    self.call("PATCH","invitations/"+inv["id"],{"status":"cancelled"})
+                else:
+                    self.conn.execute("UPDATE invitations SET expires_at='2000-01-01' WHERE id=?",(inv["id"],))
+                self.call("POST",route,data,400)
+            self.assertEqual(len(self.call("GET","employees")),1)
+
     def test_stale_grant(self):
         key=self.group("Legacy","view")
         self.conn.execute("INSERT INTO group_permissions(company_id,group_id,resource_id,operation_id) "
                           "VALUES ('demo',?,'payments','delete')",(key,))
         self.assertEqual(self.call("GET","groups/"+key+"/permissions"),{"food":["view"]})
+
+    def test_starter_contract(self):
+        from . import seed_v2
+        if not seed_v2.DEFAULT.exists():
+            self.skipTest("Sibling starter not installed")
+        for company in seed_v2.COMPANIES:
+            self.company=company
+            seed_v2.seed(db.Store(self.conn,company,True),seed_v2.DEFAULT)
+            approved=set(self.call("GET","resources")["operation_ids"])
+            self.assertTrue(approved)
+            groups={g["id"]:set(g["operation_ids"]) for g in self.call("GET","groups")}
+            self.assertEqual(len(self.call("GET","invitations")),1)
+            for employee in self.call("GET","employees"):
+                union=set().union(*(groups[g] for g in employee["groups"]))
+                expected=approved if employee["is_owner"] else approved & union & set(employee["operation_ids"])
+                self.assertEqual(set(employee["effective_operation_ids"]),expected)
+            self.conn.execute("UPDATE employees SET status='inactive' WHERE company_id=?",(company,))
+            self.assertTrue(all(not e["effective"] for e in self.call("GET","employees")))
 
     def test_same_email_independent_tenants(self):
         first = self.invite([])
