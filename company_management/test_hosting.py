@@ -62,14 +62,15 @@ class Hosting(unittest.TestCase):
             login={"email":"owner@example.com","password":password,"remember_me":True}
             reg=dict(full_name="Owner",company_name="Demo",confirm_password=password,
                      email=login["email"],password=password)
-            post("register",reg,201)
-            token=deliver.call_args.args[1]
+            with patch.object(auth.mail,"config") as smtp:
+                created=post("register",reg,201)
+                self.assertFalse(created.json()["verification_required"])
+                smtp.assert_not_called()
+                deliver.assert_not_called()
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM email_verification_tokens").fetchone()[0],0)
+                result=post("login",login,200)
             post("register",reg,409)
-            post("login",login,403)
-            post("verify-email",{"token":token},204)
-            post("verify-email",{"token":token},400)
             post("login",{**login,"password":"incorrect"},401)
-            result=post("login",login,200)
             self.assertIn("HttpOnly",result.headers["set-cookie"])
             self.assertEqual(result.json()["expires_in"],604800)
             self.assertEqual(client.get("/api/auth/session").status_code,200)
