@@ -1,35 +1,59 @@
 import React,{useEffect,useState} from 'react'
-import {useSearchParams} from 'react-router-dom'
-import {demo,load,request,login,logout} from './api'
+import {useSearchParams} from 'react-router'
+import {demo,load,request,logout} from './api'
+import Account,{linkData} from './Account'
 import {Table,Field,Select} from './controls'
 import {Employees,Groups,Invitations} from './People'
 import './theme.css'
 
-const logs=[
-  ['Employee','Maya Lee','Operations','Update','Group membership','2026-05-04 14:30','Success','S-31 · active'],
-  ['API','Sam Ray','Finance','View','Payments','2026-05-04 13:00','Denied','S-29 · ended'],
-  ['Employee','Sam Ray','Finance','Create','Invitation','2026-05-03 08:10','Success','S-29 · ended'],
-  ['API','Maya Lee','Operations','View','Orders','2026-05-02 09:11','Success','S-24 · ended']
-]
-const columns=['Source','Employee','Group','Action','Resource','Date and time (UTC)','Status','Session']
-function Monitoring(){
+function Monitoring({employees,groups,recent=false}){
   const [filters,set]=useState({})
-  return <><p>Mock activity and sessions · Development sample only</p>
-    <div className="line">{[0,1,2,3,6,5].map(i=>{
-      const props={label:i===5?'Date':columns[i],value:filters[i]||'',set:v=>set({...filters,[i]:v})}
-      return i===5?<Field key={i} {...props} type="date"/>:<Select key={i} {...props} options={[['','All'],...new Set(logs.map(r=>r[i]))]}/>
-    })}<button className="plain" onClick={()=>set({})}>Clear</button></div>
-    <Table heads={columns} rows={logs.filter(r=>Object.entries(filters).every(([i,v])=>!v||r[i].startsWith(v))).map(r=>[r[5],...r])}/></>
+  const [offset,move]=useState(0)
+  const [rows,update]=useState(null)
+  const [error,fail]=useState('')
+  const limit=recent?5:50
+  useEffect(()=>{
+    let active=true
+    update(null)
+    fail('')
+    const params=new URLSearchParams({limit,offset})
+    for(const [k,v] of Object.entries(filters))if(v)params.set(k,v)
+    request('monitoring?'+params).then(data=>{if(active)update(data)})
+      .catch(e=>{if(active)fail(e.message)})
+    return ()=>{active=false}
+  },[filters,offset,limit])
+  const control=k=>({value:filters[k]||'',set:v=>{move(0);set({...filters,[k]:v})}})
+  const options=items=>[['','All'],...items.map(i=>[i.id,i.name])]
+  const label=(items,id)=>items.find(i=>i.id===id)?.name||id||'—'
+  const actions=['register','verify-email','login','logout','logout-all','password-reset','password-changed',
+    'list','read','create','update','delete','assign','permissions','accept','cancel','expire']
+  return <>{!recent&&<div className="line">
+    <Select label="Employee" options={options(employees)} {...control('employee')}/>
+    <Select label="Group" options={options(groups)} {...control('group')}/>
+    <Select label="Action" options={[['','All'],...actions]} {...control('action')}/>
+    <Select label="Status" options={[['','All'],'success','denied','failed']} {...control('status')}/>
+    <Field label="Date (UTC)" type="date" {...control('date')}/>
+    <button className="plain" onClick={()=>{move(0);set({})}}>Clear</button>
+  </div>}
+  {error?<p role="alert">{error}</p>:!rows?<p role="status">Loading activity…</p>:
+    <Table heads={['Actor','Employee','Groups','Operation','Status','UTC']} rows={rows.map(r=>[
+      r.id,label(employees,r.actor_id),label(employees,r.employee_id),
+      r.group_ids.map(id=>label(groups,id)).join(', ')||'—',r.operation_id||r.action,r.status,
+      r.created_at.slice(0,19).replace('T',' ')])}/>}
+  {!recent&&rows&&<div className="line">
+    <button disabled={!offset} onClick={()=>move(offset-limit)}>Previous</button>
+    <button disabled={rows.length<limit} onClick={()=>move(offset+limit)}>Next</button>
+  </div>}</>
 }
 
-function Overview({dashboard:d,go}){
+function Overview({dashboard:d,go,employees,groups}){
   return <><section><h2>{d.company.name}</h2><p>{d.company.description}</p>{[d.company.email,d.company.address].filter(Boolean).join(' · ')}</section>
     <div className="stats">{[['Employees',d.employees],['Active employees',d.active,'Employees'],['Groups',d.groups],['Pending invitations',d.pending,'Invitations']].map(([label,count,page])=>
       <button key={label} onClick={()=>go(page||label)}>{label}<strong>{count}</strong></button>)}</div>
     <div className="grid"><section><h3>Connected apps · Mock</h3>Inventory, Orders</section>
       <section><h3>Subscription · Mock</h3>Business · Monthly</section></div>
-    <h3>Recent administrative activity · Mock</h3>
-    <Table heads={['Administrator','Action','Resource','UTC']} rows={logs.filter(r=>r[0]==='Employee').map(r=>[r[5],r[1],r[3],r[4],r[5]])}/>
+    <h3>Recent administrative activity</h3>
+    <Monitoring employees={employees} groups={groups} recent/>
   </>
 }
 
@@ -56,36 +80,31 @@ export function Feedback({busy,error,retry}){
 }
 
 export default function CompanyManagement(){
-  const [authenticated,setAuthenticated]=useState(demo)
-  const [message,setMessage]=useState('')
-  const [pending,setPending]=useState(false)
+  const [initial]=useState(linkData)
+  const [state,setState]=useState(demo?'in':initial.page==='login'?'checking':'out')
+  const [error,setError]=useState('')
   useEffect(()=>{
-    const end=()=>setAuthenticated(false)
+    const end=()=>setState('out')
     window.addEventListener('admin-logout',end)
+    if(state==='checking')request('auth/session').then(()=>setState('in')).catch(e=>{
+      if(e.message!=='Administrator login required')setError(e.message)
+      end()
+    })
     return ()=>window.removeEventListener('admin-logout',end)
   },[])
-  async function submit(event){
-    event.preventDefault()
-    const form=new FormData(event.currentTarget)
-    setPending(true)
-    setMessage('')
-    try{
-      await login(form.get('username'),form.get('password'))
-      setAuthenticated(true)
-    }catch(e){setMessage(e.message)}
-    finally{setPending(false)}
+  if(state==='checking')return <p role="status">Checking session…</p>
+  async function signOut(all=false){
+    try{await logout(all);setError('')}
+    catch(e){setError('Sign out failed. Please retry.')}
   }
-  if(authenticated)return <Dashboard signOut={()=>logout().catch(()=>setMessage('Signed out locally. Server revocation could not be confirmed.'))}/>
-  return <div className="cm"><form onSubmit={submit} style={{maxWidth:420,margin:'8vh auto'}}>
-    <h1>Administrator sign in</h1>
-    <label>Username<input name="username" autoComplete="username" required/></label>
-    <label>Password<input name="password" type="password" autoComplete="current-password" required/></label>
-    {message&&<p role="alert">{message}</p>}
-    <button disabled={pending}>{pending?'Signing in…':'Sign in'}</button>
-  </form></div>
+  return <>{error&&<p role="alert">{error}</p>}
+    {state==='in'?<Dashboard signOut={signOut} change={()=>setState('change')}/>:
+      <Account initial={state==='change'?{page:'change-password'}:initial}
+        onLogin={()=>{setError('');setState('in')}} onChange={()=>setState('out')} onCancel={()=>setState('in')}/>}
+  </>
 }
 
-function Dashboard({signOut}){
+function Dashboard({signOut,change}){
   const [params,setParams]=useSearchParams()
   const page=Object.hasOwn(pages,params.get('companyTab'))?params.get('companyTab'):'Overview'
   const Page=pages[page]
@@ -125,10 +144,12 @@ function Dashboard({signOut}){
     {import.meta.env.DEV && import.meta.env.VITE_LOCAL_DEMO==='true' && <p>Local demo · SQLite data resets when the API restarts.</p>}
     <nav aria-label="Company management">{Object.keys(pages).map(p=>
       <button key={p} disabled={busy} aria-current={p===page?'page':undefined} onClick={()=>go(p)}>{p}</button>)}
-      {!demo&&<button onClick={signOut}>Sign out</button>}</nav>
+      {!demo&&<button onClick={()=>signOut()}>Sign out</button>}</nav>
     <div className="line"><h1>{page}</h1><button disabled={busy} className="plain" onClick={refresh}>Refresh</button></div>
     <Feedback busy={busy} error={error} retry={refresh}/>
     {data&&<fieldset className="content" disabled={busy} key={page+':'+open+':'+revision}>
+      {page==='Settings'&&!demo&&<div className="line"><button onClick={change}>Change password</button>
+        <button className="plain" onClick={()=>signOut(true)}>Sign out everywhere</button></div>}
       <Page {...data} {...{save,go,open,date}} select={id=>go(page,id)}/>
     </fieldset>}
   </div>

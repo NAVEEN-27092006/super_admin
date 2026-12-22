@@ -27,7 +27,7 @@ def run():
             accepted = s.transition(store, invitation.id, m.Acceptance(name="Test"))
             require(accepted.status == "accepted")
             employee, = s.employees(store)
-            require(employee.effective == group.permissions)
+            require(employee.effective == {})
             s.restrict(store, employee.id, {"orders":["view"]})
             require(s.employees(store)[0].effective == {"orders":["view"]})
             try:
