@@ -1,5 +1,6 @@
 import React,{useState} from 'react'
 import {login,request} from './api'
+import {ArrowRight, Building2} from 'lucide-react'
 
 const titles={
   'accept-invite':'Accept invitation',
@@ -59,7 +60,8 @@ export default function Account({initial,onLogin,onChange,onCancel}){
     finally{setPending(false)}
   }
   if(page==='accepted')return <div className="cm"><p role="status">{message}</p></div>
-  return <div className="cm"><form key={page} onSubmit={submit} style={{maxWidth:420,margin:'8vh auto'}}>
+  return <div className="cm account"><form key={page} onSubmit={submit}>
+    <div className="brand"><Building2/>Super Admin</div>
     <h1>{titles[page]}</h1>
     {message&&<p role="status">{message}</p>}
     {invite&&<label>Full name<input name="full_name" autoComplete="name" maxLength={120} required/></label>}
@@ -78,7 +80,7 @@ export default function Account({initial,onLogin,onChange,onCancel}){
         <label>Confirm password<input name="confirm_password" type="password" autoComplete="new-password" required/></label>
       </>}
     {error&&<p role="alert">{error}</p>}
-    <button disabled={pending}>{pending?'Please wait…':signIn?'Sign in':forgot?'Send recovery link':titles[page]}</button>
+    <button disabled={pending}>{pending?'Please wait…':signIn?'Sign in':forgot?'Send recovery link':titles[page]}<ArrowRight/></button>
     <div className="line">
       {change?<button disabled={pending} type="button" className="plain" onClick={onCancel}>Cancel</button>:
         (signIn?['register','forgot-password']:['login']).map(next=>
