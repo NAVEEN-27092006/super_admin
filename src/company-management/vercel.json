@@ -1,12 +1,12 @@
 {
-  "framework": "vite",
+  "framework": null,
   "rewrites": [
-    {"source": "/accept-invite", "destination": "/index.html"},
+    {"source": "/:page(accept-invite|reset-password|verify-email)", "destination": "/index.html"},
     {"source": "/api/:path*", "destination": "https://super-admin-dlu4.onrender.com/api/:path*"}
   ],
-  "installCommand": "npm ci",
-  "buildCommand": "npm run build",
-  "outputDirectory": "dist",
+  "installCommand": "",
+  "buildCommand": "mkdir -p static-site && cp ../../public-web/index.html ../../public-web/styles.css ../../public-web/*.js static-site/",
+  "outputDirectory": "static-site",
   "headers": [
     {
       "source": "/(.*)",
