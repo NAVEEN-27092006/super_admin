@@ -15,8 +15,8 @@ export function endSession() {
   window.dispatchEvent(new Event('admin-logout'))
 }
 
-export async function login(data) {
-  const result = await request('auth/login', 'POST', data)
+export async function login(data, employee = false) {
+  const result = await request(employee ? 'employee/login' : 'auth/login', 'POST', data)
   if (!result?.expires_in) throw Error('Unexpected login response')
   generation++
   bearer = result.token || ''
@@ -45,7 +45,7 @@ export async function request(path, method = 'GET', data) {
     await new Promise(resolve => setTimeout(resolve, 600))
   }
   if (current !== generation) throw Error('Session changed.')
-  if (response.status === 401 && !['auth/login','auth/session','auth/change-password'].includes(path)) endSession()
+  if (response.status === 401 && !['auth/login','employee/login','auth/session','auth/change-password'].includes(path)) endSession()
   if (response.status === 204) return
   const result = await response.json().catch(() => {
     throw Error(response.status >= 500 ? 'Service unavailable.' : 'Unexpected server response.')

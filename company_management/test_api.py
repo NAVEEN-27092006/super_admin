@@ -51,6 +51,62 @@ class Tests(unittest.TestCase):
     def invite(self,groups,status=201):
         return self.call("POST","invitations",dict(email="A@example.com",groups=groups),status)
 
+    def test_employee_session(self):
+        from contextlib import contextmanager
+        from collections import deque
+        from . import auth
+
+        @contextmanager
+        def database():
+            with self.conn:
+                yield db.Store(self.conn,None,True)
+
+        group = self.group("Readers","view")
+        invitation = self.invite([group])
+        token = "a"*43
+        self.conn.execute("UPDATE invitations SET invite_token_hash=? WHERE id=?",
+                          (auth.digest(token),invitation["id"]))
+        self.conn.commit()
+        client = TestClient(create_app())
+        login = "/api/employee/login"
+        dashboard = "/api/employee/dashboard"
+        check = "/api/employee/operations/food.view"
+        credentials = {"email":"a@example.com","password":"Unique employee password"}
+        with patch.object(auth,"database",database), patch.object(auth,"attempts",deque()):
+            self.assertEqual(client.post(login,json=credentials).status_code,401)
+            accepted = client.post("/api/invitations/accept",json={
+                "token":token,"full_name":"Ada","password":credentials["password"]})
+            self.assertEqual(accepted.status_code,200,accepted.text)
+            self.assertEqual(client.post(login,json=dict(credentials,password="wrong")).status_code,401)
+            self.assertEqual(client.post(login,json=dict(credentials,company="Other")).status_code,401)
+            reply = client.post(login,json=credentials)
+            self.assertEqual(reply.status_code,200,reply.text)
+            self.assertIn("HttpOnly",reply.headers["set-cookie"])
+            cookie = client.cookies.get(auth.cookie())
+            for page in ("dashboard","employees","settings","groups","invitations","monitoring","auth/session"):
+                self.assertEqual(client.get("/api/"+page).status_code,401)
+            self.assertEqual(client.post("/api/groups",json={"name":"Other"}).status_code,401)
+            employee = self.call("GET","employees")[0]
+            path = "employees/"+employee["id"]
+            self.call("PUT",path+"/permissions",{"restrictions":{}})
+            self.assertEqual(client.get(check).status_code,403)
+            self.call("PUT",path+"/permissions",{"restrictions":{"food":["view"]}})
+            self.assertEqual(client.get(dashboard).json()["operations"],["food.view"])
+            self.assertEqual(client.get(check).status_code,200)
+            self.assertEqual(client.get("/api/employee/operations/food.delete").status_code,403)
+            self.call("PUT",path+"/groups",[])
+            self.assertEqual(client.get(check).status_code,403)
+            self.call("PUT",path+"/groups",[group])
+            self.assertEqual(client.get(check).status_code,200)
+            with patch.object(auth,"TTL",0):
+                self.assertEqual(client.get(dashboard).status_code,401)
+            self.assertEqual(client.post("/api/employee/logout").status_code,204)
+            self.assertEqual(client.get(dashboard,headers={"Authorization":"Bearer "+cookie}).status_code,401)
+            self.assertEqual(client.post(login,json=credentials).status_code,200)
+            self.call("PUT",path,dict(name="Ada",email=credentials["email"],status="inactive"))
+            self.assertEqual(client.get(dashboard).status_code,401)
+            self.assertEqual(client.post(login,json=credentials).status_code,401)
+
     def test_access(self):
         a,b = self.group("East","view"),self.group("West","update")
         self.call("PUT","groups/"+a,dict(name="North",permissions={"food":["view"]}))

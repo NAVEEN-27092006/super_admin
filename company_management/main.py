@@ -9,7 +9,7 @@ from pydantic import Field, SecretStr
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from . import auth, audit, db, mail, models as m, service as s
+from . import auth, audit, db, employee_auth, mail, models as m, service as s
 
 def local_development():
     return os.getenv("APP_ENV") == "development" and not any(
@@ -298,7 +298,7 @@ def create_app(*, disposable=False):
         # FastAPI includes submitted values by default, including sensitive fields.
         if request.url.path == "/api/invitations/accept":
             return JSONResponse(status_code=422, content={"detail":"Invalid invitation or employee details"})
-        if request.url.path.startswith("/api/auth/"):
+        if request.url.path.startswith(("/api/auth/", "/api/employee/")):
             return JSONResponse(status_code=422, content={"detail":"Invalid login request"})
         return JSONResponse(status_code=422, content={"detail":[
             {"loc": e["loc"][:2], "msg": e["msg"]} for e in exc.errors()[:10]]})
@@ -330,6 +330,7 @@ def create_app(*, disposable=False):
         application.include_router(mock)
     else:
         application.include_router(auth.router)
+        application.include_router(employee_auth.router)
         application.add_api_route("/api/invitations/accept",accept_invite,methods=["POST"])
     application.include_router(api)
     return application

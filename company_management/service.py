@@ -105,12 +105,13 @@ def maximum(grants, ids):
     return set().union(*(grants[g] for g in ids))
 
 
-def employees(db):
-    links = index(db.rows("employee_groups"), "employee_id", lambda r: r["group_id"])
+def employees(db, employee_id=None):
+    where = {"employee_id": employee_id} if employee_id else {}
+    links = index(db.rows("employee_groups", **where), "employee_id", lambda r: r["group_id"])
     grants = grant_index(db, "group_permissions", "group_id")
     limits = grant_index(db, "employee_permission_restrictions", "employee_id")
     result = []
-    for row in db.rows("employees"):
+    for row in db.rows("employees", **({"id": employee_id} if employee_id else {})):
         key = row["id"]
         allowed = maximum(grants, links[key])
         restricted = set(limits[key]) if row["restricted"] else set()

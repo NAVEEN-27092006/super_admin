@@ -68,6 +68,38 @@ function workspace(page,record) {
   applyTheme(company)
 }
 
+function employeeView(profile) {
+  const feedback = el('div')
+  async function check(operation) {
+    feedback.replaceChildren(message('Checking access…'))
+    try {
+      await request('employee/operations/'+encodeURIComponent(operation))
+      feedback.replaceChildren(message('Access confirmed for '+operation))
+    } catch (error) {
+      if (error.status === 403) return route('Your permissions changed.')
+      feedback.replaceChildren(message(error.message,'alert'))
+    }
+  }
+  async function logout() {
+    try {
+      await request('employee/logout','POST')
+      endSession()
+    } catch (error) {
+      feedback.replaceChildren(message(error.message,'alert'))
+    }
+  }
+  const nav = el('nav',brand(),button('My access',() => route(),'dashboard'),
+    el('footer',button('Sign out',logout,'logout')))
+  nav.querySelector('button').setAttribute('aria-current','page')
+  const cards = profile.operations.map(op => el('section',el('h3',op),
+    button('Check access',() => check(op),'check','plain')))
+  app.className = 'cm workspace'
+  app.replaceChildren(nav,el('main',box('line',el('h1','My access'),
+    button('Refresh',() => route(),'refresh','plain')),
+    el('section',el('h2',profile.name),profile.company),feedback,
+    cards.length ? box('grid',cards) : message('No operations assigned. Contact your administrator.')))
+}
+
 async function route(notice = '',initial = false) {
   const current = ++revision
   const [hash,query] = location.hash.slice(2).split('?')
@@ -86,6 +118,12 @@ async function route(notice = '',initial = false) {
   app.className = 'cm account'
   app.replaceChildren(message('Checking session…'))
   try {
+    if (page === 'employee') {
+      data = null
+      const profile = await request('employee/dashboard')
+      if (current === revision) employeeView(profile)
+      return
+    }
     if (!data && (protectedPage || (initial && page === 'login'))) {
       await request('auth/session')
       if (current !== revision) return
@@ -113,7 +151,7 @@ async function route(notice = '',initial = false) {
 
 window.addEventListener('admin-logout',() => {
   data = null
-  go('login','',true)
+  go(location.hash === '#/employee' ? 'employee-login' : 'login','',true)
 })
 window.addEventListener('hashchange',() => route())
 window.addEventListener('pageshow',event => {
