@@ -1,5 +1,5 @@
 import {request,load,endSession} from './api.js'
-import {el,box,button,brand,message} from './ui.js'
+import {el,box,button,brand,message,identity,showcase} from './ui.js'
 import {account,titles} from './account.js'
 import {employees,groups,invitations} from './people.js'
 import {dashboard,monitoring,settings,applyTheme,toggle} from './dashboard.js'
@@ -23,7 +23,7 @@ function go(target,notice = '',replace = false) {
 function workspace(page,record) {
   const company = data.dashboard.company
   const feedback = el('div')
-  const nav = el('nav',brand(),Object.keys(pages).map(key => {
+  const nav = el('nav',brand(),identity(company.name),Object.keys(pages).map(key => {
     const b = button(labels[key],() => go(key),key === 'business' ? 'next' : key)
     if (key === page) b.setAttribute('aria-current','page')
     return b
@@ -89,12 +89,13 @@ function employeeView(profile) {
       feedback.replaceChildren(message(error.message,'alert'))
     }
   }
-  const nav = el('nav',brand(),button('My access',() => route(),'dashboard'),
-    el('footer',button('Sign out',logout,'logout')))
+  const nav = el('nav',brand(),identity(profile.company),button('My access',() => route(),'dashboard'),
+    el('footer',button('Sign out',logout,'logout'),toggle({company_id:profile.company_id ?? profile.company})))
   nav.querySelector('button').setAttribute('aria-current','page')
   const cards = profile.operations.filter(op => !op.includes(' /')).map(op => el('section',el('h3',op),
     button('Check access',() => check(op),'check','plain')))
   app.className = 'cm workspace'
+  applyTheme({company_id:profile.company_id ?? profile.company})
   app.replaceChildren(nav,el('main',box('line',el('h1','My access'),
     button('Refresh',() => route(),'refresh','plain')),
     el('section',el('h2',profile.name),profile.company),feedback,
@@ -133,7 +134,7 @@ async function route(notice = '',initial = false) {
     }
     if (Object.hasOwn(titles,page)) {
       if (!protectedPage) data = null
-      app.replaceChildren(account(page,token,notice,go))
+      app.replaceChildren(showcase(),account(page,token,notice,go))
       return
     }
     if (!data) {

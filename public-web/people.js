@@ -1,4 +1,4 @@
-import {el,box,button,form,field,select,choices,table} from './ui.js'
+import {el,box,button,form,field,select,choices,table,identity} from './ui.js'
 
 const required = {required:true}
 const nameOptions = {required:true,maxLength:120}
@@ -59,7 +59,7 @@ export function employees({data,record,open,go,date,save}) {
   const {employees,groups,resources} = data
   const item = employees.find(e => e.id === record)
   if (!item) return list(employees,['Employee','Email','Groups','Status','Joined','Details'],
-    e => [e.name,e.email,names(groups,e),tag(e.status),date(e.created_at),manage(open,e.id)],
+    e => [identity(e.name),e.email,names(groups,e),tag(e.status),date(e.created_at),manage(open,e.id)],
     select('Status','status',[['','All statuses'],'active','inactive']),
     select('Group','group',[['','All groups'],...groups.map(g => [g.id,g.name])]),
     button('Invite employee',() => go('invitations'),'add'))
@@ -99,7 +99,7 @@ export function groups({data,record,open,save}) {
 
   const members = list(employees,['Employee','Email','Membership'],e => {
     const has = e.groups.includes(item.id)
-    return [e.name,e.email,button(has ? 'Remove member' : 'Add member',() => {
+    return [identity(e.name),e.email,button(has ? 'Remove member' : 'Add member',() => {
       if (has && !confirm('Remove this member from the group?')) return
       save('employees/'+encodeURIComponent(e.id)+'/groups','PUT',
         has ? e.groups.filter(id => id !== item.id) : [...e.groups,item.id])

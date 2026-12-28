@@ -1,5 +1,5 @@
 import {request} from './api.js'
-import {el,box,button,form,field,select,table,message,icon} from './ui.js'
+import {el,box,button,form,field,select,table,message,icon,identity} from './ui.js'
 
 const themes = ['slate','midnight','emerald','sunset']
 const last = 'cm:appearance'
@@ -16,19 +16,23 @@ export function applyTheme(company,choice) {
     }
   } catch { /* Storage may be unavailable in private browsing. */ }
   root.dataset.theme = themes.includes(value) ? value : 'slate'
-  for (const b of document.querySelectorAll('.swatches button')) {
+  for (const b of document.querySelectorAll('.swatches button, .dots button')) {
     const selected = b.dataset.theme === root.dataset.theme
     b.setAttribute('aria-pressed',String(selected))
     b.querySelector('svg')?.remove()
-    if (selected) b.append(icon('check'))
+    if (selected && !b.closest('.dots')) b.append(icon('check'))
   }
 }
 
 export function toggle(company) {
-  const b = button('',() => applyTheme(company,themes[(themes.indexOf(root.dataset.theme)+1)%themes.length]),'theme')
-  b.title = 'Switch theme'
-  b.setAttribute('aria-label',b.title)
-  return b
+  return box('dots',themes.map(name => {
+    const b = button('',() => applyTheme(company,name))
+    b.title = name+' theme'
+    b.dataset.theme = name
+    b.setAttribute('aria-label',b.title)
+    b.setAttribute('aria-pressed',String(root.dataset.theme === name))
+    return b
+  }))
 }
 
 export function settings({data,save,go,logout}) {
@@ -57,10 +61,22 @@ export function dashboard({data,go}) {
   const d = data.dashboard, c = d.company
   const stats = [['Employees',d.employees,'employees'],['Active employees',d.active,'employees'],
     ['Groups',d.groups,'groups'],['Pending invitations',d.pending,'invitations']]
-  return el('div',el('section',el('h2',c.name),el('p',c.description),[c.email,c.address].filter(Boolean).join(' · ')),
+  const welcome = box('welcome',box('intro',el('small','Welcome back'),identity(c.name)),
+    box('actions',button('Invite employee',() => go('invitations'),'add'),
+      button('View groups',() => go('groups'),'groups')))
+  return el('div',welcome,el('section',el('h2',c.name),el('p',c.description),[c.email,c.address].filter(Boolean).join(' · ')),
     box('stats',stats.map(([label,count,target]) => {
       const b = button(el('span',label),() => go(target),target)
       b.append(el('strong',count))
+      if (target !== 'groups') {
+        const invites = target === 'invitations'
+        const total = invites ? data.invitations.length : d.employees
+        const part = invites ? d.pending : d.active
+        const bar = box('meter',el('i'))
+        bar.firstChild.style.width = (total ? 100*part/total : 0)+'%'
+        b.append(box('breakdown',bar,el('small',invites ? part+' pending of '+total :
+          d.active+' active / '+(total-d.active)+' inactive')))
+      } else b.append(box('breakdown',el('small','Manage groups'),icon('next')))
       return b
     })),
     box('grid',el('section',el('h3','Connected apps · Mock'),'Inventory, Orders'),

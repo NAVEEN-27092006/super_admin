@@ -40,6 +40,25 @@ export function icon(key) {
   svg.append(path)
   return svg
 }
+export function identity(name) {
+  const words = String(name || '').trim().split(/\s+/)
+  const initials = [words[0],words.length > 1 && words.at(-1)]
+    .filter(Boolean).map(word => Array.from(word)[0]).join('').toUpperCase()
+  const avatar = box('avatar',initials)
+  avatar.setAttribute('aria-hidden','true')
+  return box('identity',avatar,el('span',name))
+}
+
+export function showcase() {
+  const art = box('preview',box('rail'),box('chart',Array.from({length:9},() => el('i'))),
+    box('ring'),box('roster',el('i'),el('i'),el('i')))
+  art.setAttribute('aria-hidden','true')
+  return box('showcase',box('pitch',brand(),
+    el('h2','Manage Every Company, Team & Permission'),
+    box('benefits',['Isolated Companies','Group & Individual RBAC','Real-Time Audit Logs']
+      .map(text => el('span',icon('check'),text))),art))
+}
+
 export const brand = () => box('brand',icon('brand'),'Super Admin')
 export function button(text, action, symbol, className = '') {
   const b = el('button',symbol && icon(symbol),text)
