@@ -223,3 +223,33 @@ body:has(.cm) {margin:0;background:var(--bg);color:var(--ink)}
   .menu-toggle[aria-expanded=true]::before {transform:rotate(45deg)}
   .menu-toggle[aria-expanded=true]::after {transform:rotate(-45deg)}
 }
+
+/* Business Operations */
+.business .operation-layout {display:grid;grid-template-columns:clamp(190px,20%,260px) minmax(0,1fr);align-items:start;gap:16px}
+.business .operation-layout>section {padding:16px}
+.business .resource-list {display:grid;gap:5px;margin-top:14px;max-height:58vh;overflow:auto;padding:5px}
+.business .resource-list button {justify-content:space-between;text-align:left;min-width:0;color:var(--ink);border-color:transparent;padding:9px}
+.business .resource-list small {background:var(--bg);color:var(--muted);border-radius:20px;padding:2px 9px}
+.business .operation-pills,.business .endpoint-title,.business .response-head {display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.business .operation-pills button {border-radius:24px;text-align:left;padding:7px 14px 7px 8px;color:var(--ink)}
+.business button[aria-pressed=true] {border-color:var(--accent);background:var(--tint);color:var(--highlight)}
+.business code {min-width:0;font:500 13px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
+.business .http-method,.business .response-code {font-size:12px;font-weight:750;letter-spacing:.03em;padding:4px 9px;border-radius:16px;background:var(--tint);color:var(--highlight)}
+.business [data-method=GET],.business [data-state=Completed] {background:#d4f7e9;color:#066344}
+.business [data-method=POST] {background:#dbeaff;color:#164ba6}
+.business [data-method=DELETE],.business [data-state=error] {background:#ffe1e8;color:#a11b3d}
+.business :is([data-method=PUT],[data-method=PATCH]) {background:#fff0cf;color:#844409}
+.business .parameter-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.business .parameter-pair label {min-width:0;margin:0}
+.business textarea {background:var(--bg);padding:12px}
+.business .response-head h3 {margin:0}
+.business .response-head button {margin-left:auto;font-size:13px}
+.business .response-head button:disabled {cursor:default}
+.business .response-head+pre {margin-bottom:0;background:#101828;color:#ddedff;overflow-wrap:anywhere;font:13px/1.65 ui-monospace,monospace}
+@media (max-width:980px) {
+  .business .operation-layout {grid-template-columns:minmax(0,1fr);gap:0}
+  .business .resource-list {display:flex;flex-wrap:wrap;max-height:180px}
+}
+@media (max-width:600px) {
+  .business .parameter-pair {grid-template-columns:minmax(0,1fr)}
+}
