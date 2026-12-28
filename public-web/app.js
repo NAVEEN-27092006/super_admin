@@ -3,11 +3,12 @@ import {el,box,button,brand,message} from './ui.js'
 import {account,titles} from './account.js'
 import {employees,groups,invitations} from './people.js'
 import {dashboard,monitoring,settings,applyTheme,toggle} from './dashboard.js'
+import {business} from './business.js'
 
 const app = document.getElementById('app')
-const pages = {dashboard,employees,groups,invitations,monitoring,settings}
+const pages = {dashboard,employees,groups,invitations,monitoring,business,settings}
 const labels = {dashboard:'Overview',employees:'Employees',groups:'Groups',invitations:'Invitations',
-  monitoring:'Monitoring',settings:'Settings'}
+  monitoring:'Monitoring',business:'Business Operations',settings:'Settings'}
 const links = ['accept-invite','reset-password','verify-email']
 let revision = 0
 let data
@@ -23,7 +24,7 @@ function workspace(page,record) {
   const company = data.dashboard.company
   const feedback = el('div')
   const nav = el('nav',brand(),Object.keys(pages).map(key => {
-    const b = button(labels[key],() => go(key),key)
+    const b = button(labels[key],() => go(key),key === 'business' ? 'next' : key)
     if (key === page) b.setAttribute('aria-current','page')
     return b
   }),el('footer',button('Sign out',() => logout(false),'logout'),toggle(company)))
@@ -91,13 +92,14 @@ function employeeView(profile) {
   const nav = el('nav',brand(),button('My access',() => route(),'dashboard'),
     el('footer',button('Sign out',logout,'logout')))
   nav.querySelector('button').setAttribute('aria-current','page')
-  const cards = profile.operations.map(op => el('section',el('h3',op),
+  const cards = profile.operations.filter(op => !op.includes(' /')).map(op => el('section',el('h3',op),
     button('Check access',() => check(op),'check','plain')))
   app.className = 'cm workspace'
   app.replaceChildren(nav,el('main',box('line',el('h1','My access'),
     button('Refresh',() => route(),'refresh','plain')),
     el('section',el('h2',profile.name),profile.company),feedback,
-    cards.length ? box('grid',cards) : message('No operations assigned. Contact your administrator.')))
+    cards.length ? box('grid',cards) : null,
+    profile.operations.length ? business({employee:true}) : message('No operations assigned. Contact your administrator.')))
 }
 
 async function route(notice = '',initial = false) {

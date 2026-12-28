@@ -108,3 +108,7 @@ body:has(.cm) {margin:0;background:var(--bg);color:var(--ink)}
   .cm .line>label:not(:has(input[type=checkbox])) {width:100%}
   .cm input,.cm select,.cm textarea {font-size:16px}
 }
+.cm .business pre {white-space:pre-wrap;overflow:auto;max-height:28rem;padding:14px;background:var(--bg);border-radius:8px}
+.cm .business textarea {font:14px/1.5 ui-monospace,monospace;resize:vertical}
+.cm .business details,.cm .business label {margin:12px 0}
+.cm .business summary {cursor:pointer;color:var(--highlight)}

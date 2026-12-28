@@ -1,5 +1,6 @@
 """Explicit disposable demo. Never selected automatically by the TiDB server."""
 import os
+import json
 import sqlite3
 from pathlib import Path
 from threading import Lock
@@ -20,6 +21,9 @@ for filename in ("schema.sql", "seed.sql"):
                              .replace("INSERT IGNORE", "INSERT OR IGNORE"))
 for statement in additions():
     connection.execute(statement.replace("ADD COLUMN IF NOT EXISTS", "ADD COLUMN"))
+fixtures = json.loads(Path(__file__).with_name("resources.json").read_text())
+connection.execute("UPDATE companies SET approved_operations=? WHERE approved_operations IS NULL",
+                   (json.dumps(fixtures["resources"]),))
 connection.commit()
 lock = Lock()
 

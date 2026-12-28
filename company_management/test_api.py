@@ -1,4 +1,5 @@
 import sqlite3
+import json
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -20,6 +21,8 @@ class Tests(unittest.TestCase):
         for statement in additions():
             self.conn.execute(statement.replace("ADD COLUMN IF NOT EXISTS","ADD COLUMN"))
         self.conn.execute("INSERT INTO companies(company_id,name) VALUES ('other','Other')")
+        fixture = json.loads(Path(__file__).with_name("resources.json").read_text())
+        self.conn.execute("UPDATE companies SET approved_operations=?", (json.dumps(fixture["resources"]),))
         self.conn.commit()
         self.company = "demo"
 
@@ -127,7 +130,9 @@ class Tests(unittest.TestCase):
         self.assertEqual(limit({"food":["update","view"]})["effective_operation_ids"],
                          ["food.update","food.view"])
         self.assertEqual(limit({})["effective"],{})
-        self.assertEqual(limit(None)["effective"],changed["effective"])
+        unrestricted = limit(None)
+        self.assertIsNone(unrestricted["restrictions"])
+        self.assertEqual(unrestricted["effective"],{"food":["update","view"]})
         limit({"food":["view"]})
         self.call("PUT","groups/"+a+"/permissions",{})
         self.assertEqual(self.call("GET",path)["effective"],{})
@@ -145,6 +150,70 @@ class Tests(unittest.TestCase):
         self.call("DELETE","groups/"+a,status=204)
         self.assertEqual(self.call("GET",path)["groups"],[b])
         self.call("DELETE",path,status=204)
+
+    def test_http_catalog(self):
+        op = "GET /api/v1.2/items/{item.id}"
+        long_op = "POST /api/" + "a"*90
+        catalog = {"store.v2":[op,long_op]}
+        self.conn.execute("UPDATE companies SET approved_operations=? WHERE company_id='demo'",
+                          (json.dumps(catalog),))
+        self.assertEqual(self.call("GET","resources")["resources"],catalog)
+        group = self.call("POST","groups",{"name":"HTTP","operation_ids":[
+            "store.v2."+op, "store.v2."+long_op]},201)
+        self.assertEqual(self.call("GET","groups/"+group["id"])["permissions"],catalog)
+        self.conn.execute("UPDATE companies SET approved_operations=NULL WHERE company_id='demo'")
+        self.assertEqual(self.call("GET","resources")["resources"],{})
+        self.assertEqual(self.call("GET","groups/"+group["id"])["permissions"],{})
+
+    def test_business_execution(self):
+        from contextlib import contextmanager
+        from . import auth, business
+
+        @contextmanager
+        def database():
+            with self.conn:
+                yield db.Store(self.conn,None,True)
+
+        op = "GET /api/v1.2/orders/{id}"
+        self.conn.execute("UPDATE companies SET approved_operations=? WHERE company_id='demo'",
+                          (json.dumps({"orders":[op,"POST /api/orders"]}),))
+        group = self.call("POST","groups",dict(name="View",permissions={"orders":[op]}),201)
+        inv = self.invite([group["id"]])
+        self.call("POST","invitations/"+inv["id"]+"/mock-accept",{"name":"Reader"})
+        person, = self.call("GET","employees")
+        path = "employees/"+person["id"]+"/permissions"
+        endpoint = dict(id="one",method="GET",path=op.split(" ")[1],application_id="demo",
+                        request_schema={},query_parameters=["q"],path_parameters=["id"])
+        rows = [endpoint,dict(endpoint,id="other",application_id="other"),
+                dict(endpoint,id="pending",status="pending"),
+                dict(endpoint,id="write",method="POST",path="/api/orders")]
+        payload = dict(path_parameters={"id":42},query_parameters={"q":"x"},request_body=None)
+        client = TestClient(create_app())
+        listing = "/api/business/operations"
+        execute = "/api/business/execute/"
+        self.assertEqual(client.get(listing).status_code,401)
+        with patch.object(auth,"database",database), patch.object(auth,"owner",return_value="demo"), \
+                patch.object(business,"connector") as remote:
+            remote.side_effect = lambda method,url,*args: rows if method=="GET" else {"ok":True}
+            self.assertEqual([r["id"] for r in client.get(listing).json()],["one","write"])
+            remote.assert_called_with("GET","/api/endpoints/demo?status=approved")
+            for key in ("other","pending","unknown"):
+                self.assertEqual(client.post(execute+key,json=payload).status_code,403)
+            self.assertEqual(client.post(execute+"one",json={"company_id":"other"}).status_code,422)
+            self.assertEqual(client.post(execute+"write",json=payload).status_code,200)
+            with database() as store:
+                store.company="demo"
+                business.employee_auth.record(store,person["id"],"login","emp_test")
+            client.cookies.set(auth.cookie(),"emp_test")
+            self.assertEqual(client.get(listing).json(),[])
+            self.call("PUT",path,{"restrictions":None})
+            self.assertEqual([r["id"] for r in client.get(listing).json()],["one"])
+            self.assertEqual(client.post(execute+"write",json=payload).status_code,403)
+            self.assertEqual(client.post(execute+"one",json=payload).json(),{"ok":True})
+            remote.assert_called_with("POST","/api/connector/execute/one",payload)
+            self.call("PUT",path,{"restrictions":{}})
+            self.assertEqual(client.post(execute+"one",json=payload).status_code,403)
+            self.assertEqual(sum(c.args[0]=="POST" for c in remote.call_args_list),2)
 
     def test_invites(self):
         first=self.invite([])

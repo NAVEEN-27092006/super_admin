@@ -41,10 +41,17 @@ function access(employee,groups,resources,path,save) {
   const allowed = Object.fromEntries(Object.entries(resources).map(([key,ops]) =>
     [key,ops.filter(op => assigned.some(g => g.permissions[key]?.includes(op)))])
     .filter(([,ops]) => ops.length))
-  const limits = matrix(allowed,employee.restrictions || {})
-  return form((_,values) => save(path+'/permissions','PUT',{restrictions:limits.read(values)}),
+  const limits = matrix(allowed,employee.restrictions ?? allowed)
+  const inherit = Object.assign(el('input'),{type:'checkbox',checked:employee.restrictions === null})
+  const sync = () => {
+    for (const input of limits.view.querySelectorAll('input')) input.disabled = inherit.checked
+  }
+  inherit.onchange = sync
+  sync()
+  return form((_,values) => save(path+'/permissions','PUT',{restrictions:inherit.checked ? null : limits.read(values)}),
     el('h3','Individual permissions'),el('p','Current access · ',summary(employee.effective)),
-    el('p','Only checked operations apply while active. Leave all unchecked to deny all.'),
+    el('label',inherit,'Inherit all approved group permissions'),
+    el('p','Turn off inheritance to restrict access to checked operations. Uncheck all operations to deny all.'),
     limits.view,saveButton('Save access'))
 }
 

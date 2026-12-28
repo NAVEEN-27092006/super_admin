@@ -1,20 +1,28 @@
 import json
+import hashlib
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from uuid import uuid4
 from fastapi import HTTPException
 from .models import Employee, Group, Invitation, Settings
 from .audit import record
 
-CONFIG = json.loads(Path(__file__).with_name("resources.json").read_text())
-RESOURCES = CONFIG["resources"]
-
-
 def catalog(db):
     if not hasattr(db, "_catalog"):
         raw = db.one("companies").get("approved_operations")
-        db._catalog = json.loads(raw) if raw is not None else RESOURCES
+        try:
+            data = json.loads(raw) if isinstance(raw, (str, bytes)) else raw
+        except ValueError:
+            raise HTTPException(503, "Invalid approved operations catalog")
+        if data is None:
+            data = {}
+        if not isinstance(data, dict) or any(
+            not key or not isinstance(ops, list) or
+            any(not isinstance(op, str) or not op.strip() for op in ops)
+            for key, ops in data.items()
+        ):
+            raise HTTPException(503, "Invalid approved operations catalog")
+        db._catalog = {key:list(dict.fromkeys(ops)) for key,ops in data.items()}
     return db._catalog
 
 
@@ -45,13 +53,21 @@ def index(rows, field, value):
     return result
 
 
+def storage_id(resource, op):
+    # Existing permission columns allow 80 characters. Keep full paths in the catalog.
+    value = op if " /" in op else f"{resource}.{op}"
+    return value if len(value) <= 80 else "sha256:" + hashlib.sha256(value.encode()).hexdigest()
+
+
 def grant_index(db, table, field):
     # Never return stale permissions removed from the shared resource configuration.
     resources = catalog(db)
+    stored = {(r,storage_id(r,op)):op for r,ops in resources.items() for op in ops}
     grants = defaultdict(list)
     for row in db.rows(table):
         resource = row["resource_id"]
-        op = row["operation_id"].removeprefix(resource + ".")
+        value = row["operation_id"]
+        op = stored.get((resource,value),value.removeprefix(resource + "."))
         if op in resources.get(resource, ()):
             grants[row[field]].append((resource, op))
     return grants
@@ -60,7 +76,7 @@ def grant_index(db, table, field):
 def replace_grants(db, table, field, key, grants):
     db.remove(table, field, key)
     for resource, op in sorted(grants):
-        db.insert(table, **{field: key}, resource_id=resource, operation_id=f"{resource}.{op}")
+        db.insert(table, **{field: key}, resource_id=resource, operation_id=storage_id(resource,op))
 
 
 def groups(db):
@@ -115,13 +131,15 @@ def employees(db, employee_id=None):
         key = row["id"]
         allowed = maximum(grants, links[key])
         restricted = set(limits[key]) if row["restricted"] else set()
-        effective = pairs(catalog(db), catalog(db)) if row.get("is_owner") else allowed & restricted
+        effective = allowed & restricted if row["restricted"] else allowed
+        if row.get("is_owner"):
+            effective = pairs(catalog(db), catalog(db))
         if row["status"] != "active":
             effective = set()
         result.append(Employee(**row, groups=links[key], effective=mapping(effective),
                                operation_ids=operation_ids(restricted),
                                effective_operation_ids=operation_ids(effective),
-                               restrictions=mapping(restricted)))
+                               restrictions=mapping(restricted) if row["restricted"] else None))
     return result
 
 
@@ -191,7 +209,8 @@ def transition(db, key, acceptance=None, credentials=None):
                   email=invitation.email, status="active", created_at=now(), **(credentials or {}))
         assign(db, employee, invitation.groups)
         grants = grant_index(db,"group_permissions","group_id")
-        requested = {tuple(op.split(".",1)) for op in invitation.operation_ids}
+        requested = {(r,op) for r,ops in catalog(db).items() for op in ops
+                     if f"{r}.{op}" in invitation.operation_ids}
         restrict(db,employee,mapping(maximum(grants,invitation.groups) & requested))
         record(db,"employees","create",employee,actor=employee,groups=invitation.groups)
         record(db,"invitations","accept",key,actor=employee,employee=employee,groups=invitation.groups)

@@ -1,4 +1,5 @@
 from datetime import datetime
+import re
 from typing import Literal, Annotated
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
@@ -19,9 +20,15 @@ def from_ids(data, field):
         raise ValueError("Expected operation IDs")
     grants = {}
     for oid in values:
-        if not isinstance(oid, str) or oid.count(".") != 1:
+        if not isinstance(oid, str):
             raise ValueError("Expected resource.operation")
-        resource, op = oid.split(".")
+        # Dots can occur in a resource name or an HTTP path.
+        parts = re.split(r"\.(?=[A-Z]+ /)", oid, maxsplit=1)
+        if len(parts) == 1:
+            parts = oid.split(".", 1)
+        if len(parts) != 2 or not all(parts):
+            raise ValueError("Expected resource.operation")
+        resource, op = parts
         grants.setdefault(resource, []).append(op)
     return {**{k:v for k,v in data.items() if k != "operation_ids"}, field:grants}
 

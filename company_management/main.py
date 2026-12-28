@@ -9,7 +9,7 @@ from pydantic import Field, SecretStr
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from . import auth, audit, db, employee_auth, mail, models as m, service as s
+from . import auth, audit, business, db, employee_auth, mail, models as m, service as s
 
 def local_development():
     return os.getenv("APP_ENV") == "development" and not any(
@@ -82,7 +82,7 @@ def ready(company=Depends(auth.owner)) -> dict[str, str]:
 @api.get("/resources")
 def resources(store: Database) -> dict:
     catalog = s.catalog(store)
-    return {**(s.CONFIG if catalog is s.RESOURCES else {}), "resources":catalog,
+    return {"resources":catalog,
             "schema_version":2,"operation_ids":s.operation_ids(s.pairs(catalog,catalog))}
 
 
@@ -331,6 +331,7 @@ def create_app(*, disposable=False):
     else:
         application.include_router(auth.router)
         application.include_router(employee_auth.router)
+        application.include_router(business.router)
         application.add_api_route("/api/invitations/accept",accept_invite,methods=["POST"])
     application.include_router(api)
     return application

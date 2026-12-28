@@ -1,7 +1,7 @@
 // The Vercel rewrite keeps the backend's Strict session cookie first-party.
 const render = 'https://super-admin-dlu4.onrender.com/api'
 const local = ['localhost','127.0.0.1'].includes(location.hostname) && location.protocol === 'http:'
-const defaultBase = local ? 'http://'+location.hostname+':8000/api' :
+const defaultBase = local ? 'http://'+location.hostname+':8002/api' :
   location.protocol === 'https:' ? '/api' : render
 const base = (window.API_BASE_URL || defaultBase).replace(/\/$/, '')
 let bearer = ''

@@ -1,6 +1,35 @@
 # Company management
 
-Standalone development module. SQL and PyMySQL require project lead approval before adoption. No shared starter, theme, resource file or authentication service was present. Keep the API local. TiDB requires administrator login. Only the disposable SQLite demo uses a mock owner.
+## Local Business Operations integration
+
+Run the API integration service on port 8000. Velora uses port 8001 and Company Management uses 8002. In the ignored `company_management/.env`, set
+`CONNECTOR_BASE_URL=http://localhost:8000` and `CONNECTOR_ADMIN_KEY` to its admin key.
+Keep the key on the FastAPI server. Use `APP_ENV=development`, `DB_NAME=super_admin_dev`
+and allow `http://127.0.0.1:5173` in `CORS_ORIGINS`. Restart FastAPI after changes.
+
+Run these commands in separate terminals from the repository root after installing the backend requirements.
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn company_management.main:app --host 127.0.0.1 --port 8002
+.\.venv\Scripts\python.exe -m http.server 5173 --bind 127.0.0.1 --directory public-web
+```
+
+Open [the static workspace](http://127.0.0.1:5173/). The authenticated company ID must
+match the integration application ID. Provision the owner and company settings under
+that same ID. Registering another company creates a different ID.
+
+The Groups editor reads `companies.approved_operations`, for example
+`{"orders":["GET /api/v1.2/orders/{id}"]}`. Missing catalogs grant no operations.
+Unrestricted employees inherit the approved union of their groups. Explicit
+restrictions narrow it and an empty selection grants nothing.
+
+Business Operations uses the approved endpoint list and rechecks permissions on
+execution. Supply JSON objects for path and query parameters and JSON or `null` for
+the body. An execution can change real customer data. After a timeout, check the
+customer system before trying again. Hosted deployments require a reachable HTTPS
+connector URL because localhost refers to the FastAPI host.
+
+The following instructions cover the legacy standalone React frontend.
 
 ## Windows PowerShell
 

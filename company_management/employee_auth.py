@@ -103,7 +103,7 @@ def dashboard(request: Request):
     return authorized_profile(request)
 
 
-@router.get("/operations/{operation}")
+@router.get("/operations/{operation:path}")
 def operation_access(operation: str, request: Request):
     authorized_profile(request, operation)
     return {"operation": operation, "allowed": True}
