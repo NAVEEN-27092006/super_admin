@@ -208,3 +208,18 @@ body:has(.cm) {margin:0;background:var(--bg);color:var(--ink)}
   .cm .stats button {grid-template-rows:auto auto 1fr auto}
   .cm .stats button>span {min-height:3em}
 }
+.cm nav .menu-toggle {display:none}
+@media (max-width:850px) {
+  .cm nav:not(.expanded)>:not(.brand) {display:none}
+  .cm nav .brand {width:100%;padding:0 4px}
+  .cm nav .menu-toggle {
+    display:grid;place-items:center;flex:none;margin-left:auto;width:44px;height:44px;
+    padding:0;color:var(--highlight);background:var(--tint);border-radius:12px
+  }
+  .menu-toggle::before,.menu-toggle::after {
+    content:'';grid-area:1/1;width:20px;height:2px;background:currentColor;border-radius:2px
+  }
+  .menu-toggle[aria-expanded=false]::before {box-shadow:0 -6px,0 6px}
+  .menu-toggle[aria-expanded=true]::before {transform:rotate(45deg)}
+  .menu-toggle[aria-expanded=true]::after {transform:rotate(-45deg)}
+}

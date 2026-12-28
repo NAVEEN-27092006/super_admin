@@ -20,6 +20,27 @@ function go(target,notice = '',replace = false) {
   route(notice)
 }
 
+function mobileMenu(nav) {
+  const menu = button('',() => setOpen(!nav.classList.contains('expanded')),null,'menu-toggle')
+  function setOpen(open) {
+    nav.classList.toggle('expanded',open)
+    menu.setAttribute('aria-expanded',String(open))
+    menu.setAttribute('aria-label',open ? 'Close menu' : 'Open menu')
+  }
+  setOpen(false)
+  nav.querySelector('.brand').append(menu)
+  nav.addEventListener('keydown',event => {
+    if (event.key === 'Escape' && nav.classList.contains('expanded')) {
+      setOpen(false)
+      menu.focus()
+    }
+  })
+  nav.addEventListener('click',event => {
+    if (event.target.closest('nav > button')) setOpen(false)
+  })
+  return nav
+}
+
 function workspace(page,record) {
   const company = data.dashboard.company
   const feedback = el('div')
@@ -64,7 +85,7 @@ function workspace(page,record) {
   const content = el('fieldset',pages[page]({data,go,save,record,open,date,logout}))
   content.className = 'content'
   app.className = 'cm workspace'
-  app.replaceChildren(nav,el('main',box('line',el('h1',labels[page]),
+  app.replaceChildren(mobileMenu(nav),el('main',box('line',el('h1',labels[page]),
     button('Refresh',refresh,'refresh','plain')),feedback,content))
   applyTheme(company)
 }
@@ -96,7 +117,7 @@ function employeeView(profile) {
     button('Check access',() => check(op),'check','plain')))
   app.className = 'cm workspace'
   applyTheme({company_id:profile.company_id ?? profile.company})
-  app.replaceChildren(nav,el('main',box('line',el('h1','My access'),
+  app.replaceChildren(mobileMenu(nav),el('main',box('line',el('h1','My access'),
     button('Refresh',() => route(),'refresh','plain')),
     el('section',el('h2',profile.name),profile.company),feedback,
     cards.length ? box('grid',cards) : null,
