@@ -241,13 +241,15 @@ class Tests(unittest.TestCase):
         self.client=TestClient(create_app())
         self.client.app.dependency_overrides.update(original.app.dependency_overrides)
         self.client.app.dependency_overrides[auth.owner]=lambda:self.company
-        with patch.object(auth,"database",database), patch.object(mail,"config"), \
+        with patch.object(auth,"database",database), patch.object(mail,"app_url",return_value="https://app.example"), \
                 patch.object(mail,"deliver") as delivery:
             gid=self.group("Operations","view")
             invitation=self.invite([gid])
             email,raw,purpose=delivery.call_args.args
             self.assertEqual((email,purpose),("a@example.com","accept-invite"))
+            self.assertEqual(invitation.pop("invite_link"),"https://app.example/#/accept-invite?token="+raw)
             self.assertNotIn(raw,str(invitation))
+            self.assertEqual(self.call("GET","invitations"),[invitation])
             self.assertEqual(self.conn.execute("SELECT invite_token_hash FROM invitations").fetchone()[0],
                              auth.digest(raw))
             data=dict(token=raw,full_name="New Member",password="TestOnly-123456")

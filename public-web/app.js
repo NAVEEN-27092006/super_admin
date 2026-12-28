@@ -41,7 +41,7 @@ function mobileMenu(nav) {
   return nav
 }
 
-function workspace(page,record) {
+function workspace(page,record,inviteLink) {
   const company = data.dashboard.company
   const feedback = el('div')
   const nav = el('nav',brand(),identity(company.name),Object.keys(pages).map(key => {
@@ -70,7 +70,7 @@ function workspace(page,record) {
       if (path === 'settings') applyTheme(result,document.documentElement.dataset.theme)
       data = null
       if (close && nav.isConnected) open('')
-      else route()
+      else route('',false,path === 'invitations' && method === 'POST' ? result?.invite_link : undefined)
     } catch (error) {
       feedback.replaceChildren(message(error.message,'alert'),button('Refresh data',refresh,'refresh','plain'))
       feedback.scrollIntoView({block:'nearest'})
@@ -82,7 +82,7 @@ function workspace(page,record) {
   function logout(all) {
     return save(all ? 'auth/logout-all' : 'auth/logout','POST')
   }
-  const content = el('fieldset',pages[page]({data,go,save,record,open,date,logout}))
+  const content = el('fieldset',pages[page]({data,go,save,record,open,date,logout,inviteLink}))
   content.className = 'content'
   app.className = 'cm workspace'
   app.replaceChildren(mobileMenu(nav),el('main',box('line',el('h1',labels[page]),
@@ -124,7 +124,7 @@ function employeeView(profile) {
     profile.operations.length ? business({employee:true}) : message('No operations assigned. Contact your administrator.')))
 }
 
-async function route(notice = '',initial = false) {
+async function route(notice = '',initial = false,inviteLink) {
   const current = ++revision
   const [hash,query] = location.hash.slice(2).split('?')
   const params = new URLSearchParams(query)
@@ -164,7 +164,7 @@ async function route(notice = '',initial = false) {
       if (current !== revision) return
       data = loaded
     }
-    workspace(page,params.get('record'))
+    workspace(page,params.get('record'),inviteLink)
   } catch (error) {
     if (current !== revision) return
     if (error.status === 401) return go('login','',true)

@@ -207,17 +207,22 @@ def invitations(store: Database) -> list[m.Invitation]:
     return s.invitations(store)
 
 
-@api.post("/invitations",status_code=201)
-def invite(store: Database, data: m.Invite, tasks: BackgroundTasks, request: Request) -> m.Invitation:
+class CreatedInvitation(m.Invitation):
+    invite_link: str | None = None
+
+
+@api.post("/invitations",status_code=201,response_model_exclude_none=True)
+def invite(store: Database, data: m.Invite, tasks: BackgroundTasks, request: Request) -> CreatedInvitation:
     token = None
     if not request.app.state.disposable:
-        mail.config()
+        base = mail.app_url()
         token = secrets.token_urlsafe(32)
     result = s.invite(store,data,auth.digest(token) if token else None)
     audit.record(store,"invitations","create",result.id,groups=result.groups)
     if token:
         tasks.add_task(mail.deliver, result.email, token, "accept-invite")
-    return result
+        return CreatedInvitation(**result.model_dump(),invite_link=f"{base}/#/accept-invite?token={token}")
+    return CreatedInvitation(**result.model_dump())
 
 
 class AcceptInvite(auth.Token):

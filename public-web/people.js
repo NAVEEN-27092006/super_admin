@@ -113,10 +113,34 @@ export function groups({data,record,open,save}) {
   return view
 }
 
-export function invitations({data,date,save}) {
+function invitationBox(link) {
+  const input = Object.assign(el('input'),{type:'text',value:link,readOnly:true,autocomplete:'off'})
+  input.setAttribute('aria-label','Invitation link')
+  const status = el('span')
+  status.setAttribute('role','status')
+  status.hidden = true
+  const copy = button('Copy Link',async () => {
+    try {
+      await navigator.clipboard.writeText(link)
+      status.textContent = 'Link copied.'
+    } catch {
+      input.focus()
+      input.select()
+      status.textContent = 'Link selected. Copy it manually.'
+    }
+    status.hidden = false
+  })
+  const panel = el('section',el('h3','Invitation created'),
+    el('p','Share this single-use link with the employee; it is shown only once.'),
+    input,el('br'),box('line',copy,button('Dismiss',() => panel.remove(),null,'plain'),status))
+  return panel
+}
+
+export function invitations({data,date,save,inviteLink}) {
   const {groups,invitations} = data
   const sorted = [...invitations].sort((a,b) => b.created_at.localeCompare(a.created_at))
-  return el('div',form(({email},values) => save('invitations','POST',{email,groups:values.getAll('groups')}),
+  return el('div',inviteLink && invitationBox(inviteLink),
+    form(({email},values) => save('invitations','POST',{email,groups:values.getAll('groups')}),
     el('h3','Invite employee'),el('p','Invitations expire after seven days.'),
     field('Work email','email','','email',required),choices('Starting groups','groups',groups),
     button('Create invitation',null,'invitations')),

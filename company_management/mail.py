@@ -13,18 +13,25 @@ from fastapi import HTTPException
 from . import db
 
 
-def config():
+def app_url():
     base = os.getenv("APP_URL", "" if db.production() else "http://localhost:5173").rstrip("/")
     url = urlsplit(base)
-    sender = os.getenv("SMTP_FROM")
-    host = os.getenv("SMTP_HOST")
     local = not db.production() and os.getenv("APP_ENV") == "development"
     if (not url.hostname or url.username or url.path or url.fragment or url.query or
             (url.scheme != "https" and not (local and url.scheme == "http"
-             and url.hostname in {"localhost", "127.0.0.1"})) or
-            (not local and not os.getenv("RESEND_API_KEY", "").strip()
+             and url.hostname in {"localhost", "127.0.0.1"}))):
+        raise HTTPException(503, "Email service is not configured")
+    return base
+
+
+def config():
+    base = app_url()
+    sender = os.getenv("SMTP_FROM")
+    host = os.getenv("SMTP_HOST")
+    local = not db.production() and os.getenv("APP_ENV") == "development"
+    if (not local and not os.getenv("RESEND_API_KEY", "").strip()
              and (not sender or not host or not os.getenv("SMTP_USER")
-                            or not os.getenv("SMTP_PASSWORD")))):
+                            or not os.getenv("SMTP_PASSWORD"))):
         raise HTTPException(503, "Email service is not configured")
     return base, host, sender
 
